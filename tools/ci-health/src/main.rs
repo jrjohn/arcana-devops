@@ -14,6 +14,7 @@
 //! `CLAUDE_CONTAINERS`. Needs the docker CLI and socket.
 
 mod checks;
+mod safe_qube;
 
 use std::error::Error;
 
@@ -211,12 +212,39 @@ fn disk_watch(db: &mut Client, dry: bool) -> Res<()> {
     Ok(())
 }
 
+fn sh_out(cmd: &str, args: &[&str]) -> String {
+    std::process::Command::new(cmd)
+        .args(args)
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
 fn main() -> Res<()> {
     let dry = std::env::args().any(|a| a == "--dry-run");
     let mut db = Client::connect(
         &std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is not set")?,
         NoTls,
     )?;
+    if std::env::args().any(|a| a == "--safe-qube") {
+        // nightly sweep output for today (or the day given after the flag)
+        let args: Vec<String> = std::env::args().collect();
+        let day = args
+            .iter()
+            .position(|a| a == "--safe-qube")
+            .and_then(|i| args.get(i + 1))
+            .filter(|d| d.len() == 10)
+            .cloned()
+            .unwrap_or_else(|| sh_out("date", &["+%F"]));
+        let dir = std::path::Path::new(
+            &std::env::var("HOST_DATA").unwrap_or_else(|_| "/host-data".into()),
+        )
+        .join("safe-qube/nightly")
+        .join(&day);
+        let n = safe_qube::load(&mut db, &dir, &day)?;
+        println!("safe-qube: loaded {n} report(s) for {day}");
+        return Ok(());
+    }
     if std::env::args().any(|a| a == "--disk") {
         return disk_watch(&mut db, dry);
     }
