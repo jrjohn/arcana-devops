@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.0](https://github.com/jrjohn/arcana-devops/compare/v1.6.0...v1.7.0) (2026-11-30)
+
+
+### Features
+
+* **safe-qube:** 每晚全艦隊安全掃描 + Grafana 看板 ([0ec839c](https://github.com/jrjohn/arcana-devops/commit/0ec839c0d3cc0c66d5a0213be38a45eb4f118635))
+* **safe-qube:** 每晚全艦隊安全掃描 + Grafana 看板 ([2543339](https://github.com/jrjohn/arcana-devops/commit/25433391785d754455b4fac7f23fae396ee28c0d))
+
 ## [1.6.0](https://github.com/jrjohn/arcana-devops/compare/v1.5.2...v1.6.0) (2026-11-25)
 
 
