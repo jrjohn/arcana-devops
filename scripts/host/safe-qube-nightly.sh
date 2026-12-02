@@ -8,7 +8,7 @@
 #             (1.0.0 tags are stale; trivy's remote fetch fails on them, docker has them cached).
 #   history : full git history of every public repo (secrets committed then deleted)
 set -uo pipefail
-VER="${SAFE_QUBE_VERSION:-0.5.0}"
+VER="${SAFE_QUBE_VERSION:-0.7.1}"
 IMG="arcana.boo/arcana/safe-qube:$VER"
 DAY=$(date +%F); OUT=/data/safe-qube/nightly/$DAY; REPOS=/data2/safe-qube/repos
 mkdir -p "$OUT" "$REPOS"
