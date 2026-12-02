@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.1](https://github.com/jrjohn/arcana-devops/compare/v1.7.0...v1.7.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **safe-qube:** 每晚載入日期對不上 ([05d0842](https://github.com/jrjohn/arcana-devops/commit/05d0842fd7964ab3c009fdee0e0e1e98c361ecc7))
+* **safe-qube:** 每晚載入用主機日期(容器是 UTC,02:30 台灣時間會載到前一天) ([9646e84](https://github.com/jrjohn/arcana-devops/commit/9646e84d4dbaa6776fda0ac2182a356f2100be83))
+
 ## [1.7.0](https://github.com/jrjohn/arcana-devops/compare/v1.6.0...v1.7.0) (2026-11-30)
 
 
