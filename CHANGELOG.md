@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.0](https://github.com/jrjohn/arcana-devops/compare/v1.7.1...v1.8.0) (2026-12-04)
+
+
+### Features
+
+* **host:** bluesea 每天 04:00 自動清 Docker(只清可重建的) ([453dfcf](https://github.com/jrjohn/arcana-devops/commit/453dfcf4a38b16f896ccc9fa607a75a8535c6d3c))
+* **host:** bluesea 每天自動清 Docker ([49f83e1](https://github.com/jrjohn/arcana-devops/commit/49f83e14dfd01b94f4002dd8afab60218729edae))
+
 ## [1.7.1](https://github.com/jrjohn/arcana-devops/compare/v1.7.0...v1.7.1) (2026-12-02)
 
 
