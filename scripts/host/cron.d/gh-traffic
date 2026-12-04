@@ -10,3 +10,6 @@
 # safe-qube nightly fleet sweep (source reports from Jenkins + image CVEs + git-history secrets),
 # then load into gh-traffic-db for the Grafana "Safe Qube" dashboard. 2026-11-30.
 30 2 * * * root bash /data/devops/scripts/host/safe-qube-nightly.sh >> /var/log/safe-qube-nightly.log 2>&1; cd /data/devops && docker compose -p gh-traffic -f docker-compose.gh-traffic.yml run --rm ci-health --safe-qube $(date +\%F) >> /var/log/safe-qube-nightly.log 2>&1
+# Daily Docker cleanup: unused build cache, dangling/old <none> images, superseded build-N / PR-test / safe-qube images.
+# Never `image prune -a` (scheduled jobs' images look unused between runs). 2026-12-04.
+0 4 * * * root bash /data/devops/scripts/host/docker-daily-cleanup.sh >> /var/log/docker-daily-cleanup.log 2>&1
