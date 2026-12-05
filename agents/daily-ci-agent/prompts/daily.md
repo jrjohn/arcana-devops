@@ -53,6 +53,18 @@ Each multibranch build creates a `<registry>/arcana/<app>:build-<N>` image. With
 - **`main` branch only.** No `develop` / feature branches.
 - **Skip list** (do not modify): `arcana-arch-qube`, `arcana-skills`, `renovate-config`, `arcana-book`, `arcana-ai-agent`, `arcana-devops`.
 - **arch-qube architecture gate is REQUIRED** — runs as Step 10 of Phase 1 (after Jenkins + SonarQube). Gate = `.score.pass==true` (score ≥ `--threshold 90`) AND exit 0; below threshold blocks the fix → iter++. (Per-rule breakdown in the `arch-qube.md` output.)
+- **Every security fix leaves a regression net in the same commit** (John, 2026-12-05). When you fix a
+  safe-qube finding or any vulnerability (injection, access control, mass assignment, secret, unsafe
+  config), the fix is not done until the commit also adds ONE of:
+  (a) a safe-qube rule that flags the vulnerable form — a semgrep rule under
+      `arcana-safe-qube/rules/semgrep/<lang>/` with a bad/good sample in `scripts/control-run.sh`
+      (open that as a separate PR on arcana-safe-qube and link it), or
+  (b) for access control / IDOR / mass assignment: a check in the repo's `.safe-qube-authz.yaml`
+      that the live DAST run will fail on if the bug returns (an allowed request = Critical), or
+  (c) at minimum a unit/integration test that fails on the old code — run it against the old code
+      first and say so in the commit message.
+  A dependency bump needs none of these (safe-qube re-checks versions every run). Report which net was
+  added under "## Security regression nets" in the daily report; "none" needs a reason.
 - **Max 3 fix iterations per pipeline per run.** After iter 3, escalate to `## Needs human review`.
 - **Time budget: 6 hours total.** If you're approaching that, abort the loop, write partial report.
 
