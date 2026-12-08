@@ -1,0 +1,10 @@
+# sops 設定 —— secrets/ 下所有 *.env.enc 都用這兩把 age 金鑰加密。
+#   主機金鑰  bluesea:/root/.config/sops/age/keys.txt
+#   備援金鑰  John Mac:~/.config/sops/age/keys.txt(鑰匙圈 service arcana-sops-age 另存一份)
+# 檔案是 sops dotenv 格式,但副檔名是 .enc,所以 sops 指令要帶
+#   --input-type dotenv --output-type dotenv
+creation_rules:
+  - path_regex: ^secrets/.+\.env\.enc$
+    age: >-
+      age1pj67rsu4ysn8vjn6mgpnpt7e0uyvq0z48yugxv3gyxvmlvpcua3q3mqzhd,
+      age12d8lh9wcdgvw5lw5r7c9gmtkll0f3fnukuu92dsmtdp5rxxjndeq2azctp
