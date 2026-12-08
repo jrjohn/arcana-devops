@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/jrjohn/arcana-devops/compare/v1.8.0...v1.9.0) (2026-12-08)
+
+
+### Features
+
+* **secrets:** bluesea .env 用 sops+age 加密納管,附解密/驗證腳本與防呆 ([#112](https://github.com/jrjohn/arcana-devops/issues/112)) ([0802330](https://github.com/jrjohn/arcana-devops/commit/0802330e617b579e48ce9758602b5c438a6acdda))
+
 ## [1.8.0](https://github.com/jrjohn/arcana-devops/compare/v1.7.1...v1.8.0) (2026-12-04)
 
 
