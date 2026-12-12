@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Nightly fleet security sweep (safe-qube). Writes one JSON per scan to
-#   /data/safe-qube/nightly/<YYYY-MM-DD>/{source,image,history}-<name>.json
+#   /data/safe-qube/nightly/<YYYY-MM-DD>/{source,image,history,dast}-<name>.json
 # which `ci-health --safe-qube` loads into gh-traffic-db for the Grafana "Safe Qube" dashboard.
 #   source  : the latest main-branch report each Jenkins pipeline already produced (no rescan)
 #   image   : every app image at its newest build-N tag (OS / library CVEs). Pulled by docker first and
 #             read through the docker socket: some shared base layers are gone from the registry
 #             (1.0.0 tags are stale; trivy's remote fetch fails on them, docker has them cached).
 #   history : full git history of every public repo (secrets committed then deleted)
+#   dast    : the newest main-branch DAST report (ZAP + cross-account authz) for services that run one
 set -uo pipefail
 VER="${SAFE_QUBE_VERSION:-0.7.1}"
 IMG="arcana.boo/arcana/safe-qube:$VER"
@@ -27,6 +28,18 @@ declare -A JOB=(
 for r in "${!JOB[@]}"; do
   curl -sgf -u "$JC" "$J/${JOB[$r]}/job/main/lastCompletedBuild/artifact/safe-qube-reports/safe-qube.json" \
     -o "$OUT/source-$r.json" || echo "source $r: no report on main"
+done
+
+# dast: newest main build that archived a DAST report (aborted/early-failed builds have none,
+# so walk back instead of trusting lastCompletedBuild)
+for r in arcana-cloud-rust arcana-cloud-springboot; do
+  n=$(curl -sgf -u "$JC" "$J/${JOB[$r]}/job/main/api/json?tree=builds[number,artifacts[relativePath]]{0,30}" | python3 -c "
+import sys,json
+b=[x['number'] for x in json.load(sys.stdin)['builds'] if any(a['relativePath']=='safe-qube-dast-reports/safe-qube.json' for a in x['artifacts'])]
+print(b[0] if b else '')")
+  [ -n "$n" ] || { echo "dast $r: no DAST report in the last 30 main builds"; continue; }
+  curl -sgf -u "$JC" "$J/${JOB[$r]}/job/main/$n/artifact/safe-qube-dast-reports/safe-qube.json" \
+    -o "$OUT/dast-$r.json" || echo "dast $r: download failed (build $n)"
 done
 
 # image: app images at their release tag
