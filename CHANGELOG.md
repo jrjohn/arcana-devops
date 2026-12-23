@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/jrjohn/arcana-devops/compare/v1.9.0...v1.10.0) (2026-12-23)
+
+
+### Features
+
+* **bookstack:** 文件中心 —— main 上的規格自動發佈成有版本的網頁與 Word ([#134](https://github.com/jrjohn/arcana-devops/issues/134)) ([2e865f2](https://github.com/jrjohn/arcana-devops/commit/2e865f2129da79f5864cd94962ebea62233f0919))
+
 ## [1.9.0](https://github.com/jrjohn/arcana-devops/compare/v1.8.0...v1.9.0) (2026-12-08)
 
 
