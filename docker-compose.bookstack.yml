@@ -1,0 +1,66 @@
+# BookStack — document centre for the specs that sdlc-code-flow merges into git (SRS/SDD/UIUX/…).
+# Git stays the source of truth: tools/spec-publisher writes the pages, people read and comment.
+#
+# Not part of the auto tag bump (scripts/deploy/plan.py): a BookStack upgrade runs DB migrations.
+# Secrets live only in /data/bookstack/.env (0600) — see .env keys below, never in this repo:
+#   APP_KEY DB_PASSWORD MARIADB_ROOT_PASSWORD OIDC_CLIENT_SECRET
+#
+#   docker compose --env-file /data/bookstack/.env -p bookstack -f docker-compose.bookstack.yml up -d
+services:
+  bookstack:
+    image: lscr.io/linuxserver/bookstack:version-v26.12.1
+    container_name: bookstack
+    restart: unless-stopped
+    depends_on:
+      bookstack-db:
+        condition: service_healthy
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Asia/Taipei
+      APP_URL: https://arcana.boo/bookstack
+      APP_LANG: zh_TW
+      APP_TIMEZONE: Asia/Taipei
+      APP_DEFAULT_DARK_MODE: "false"
+      DB_HOST: bookstack-db
+      DB_PORT: "3306"
+      DB_DATABASE: bookstack
+      DB_USERNAME: bookstack
+      DB_PASSWORD: "${DB_PASSWORD:?set in /data/bookstack/.env}"
+      APP_KEY: "${APP_KEY:?set in /data/bookstack/.env}"
+      SESSION_SECURE_COOKIE: "true"
+      API_REQUESTS_PER_MIN: "600"
+      # Every version of a page is kept on purpose (default 100 would silently drop old ones).
+      REVISION_LIMIT: "false"
+      AUTH_METHOD: oidc
+      AUTH_AUTO_INITIATE: "true"
+      OIDC_NAME: Authelia
+      OIDC_DISPLAY_NAME_CLAIMS: name
+      OIDC_CLIENT_ID: bookstack
+      OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET:?set in /data/bookstack/.env}"
+      OIDC_ISSUER: https://arcana.boo/authelia
+      OIDC_ISSUER_DISCOVER: "true"
+    volumes:
+      - /data/bookstack/config:/config
+    ports:
+      - "127.0.0.1:6875:80"
+    mem_limit: 512m
+
+  bookstack-db:
+    image: mariadb:11.8.10
+    container_name: bookstack-db
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: bookstack
+      MARIADB_USER: bookstack
+      MARIADB_PASSWORD: "${DB_PASSWORD:?set in /data/bookstack/.env}"
+      MARIADB_ROOT_PASSWORD: "${MARIADB_ROOT_PASSWORD:?set in /data/bookstack/.env}"
+      TZ: Asia/Taipei
+    volumes:
+      - /data/bookstack/db:/var/lib/mysql
+    command: ["--innodb-buffer-pool-size=128M", "--performance-schema=OFF"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      retries: 12
+    mem_limit: 384m
