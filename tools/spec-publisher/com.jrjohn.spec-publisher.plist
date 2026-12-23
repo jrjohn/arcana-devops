@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.jrjohn.spec-publisher</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/jrjohn/.cargo/bin/rust-script</string>
+        <string>/Users/jrjohn/bin/spec-publisher.rs</string>
+        <string>--if-new</string>
+    </array>
+    <key>StartInterval</key>
+    <integer>600</integer>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/Users/jrjohn/.nvm/versions/node/v24.16.0/bin:/opt/homebrew/bin:/usr/local/bin:/Users/jrjohn/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/Users/jrjohn/Library/Logs/spec-publisher.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/jrjohn/Library/Logs/spec-publisher.log</string>
+</dict>
+</plist>
