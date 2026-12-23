@@ -1,6 +1,6 @@
 jenkins:
   systemMessage: "Jenkins DevOps Starter Kit — Managed by JCasC"
-  numExecutors: 1
+  numExecutors: 2
   mode: NORMAL
   disabledAdministrativeMonitors:
     - "jenkins.diagnostics.ControllerExecutorsAgents"
@@ -50,6 +50,17 @@ credentials:
   system:
     domainCredentials:
       - credentials:
+          - file:
+              scope: GLOBAL
+              id: "cosign-private-key"
+              description: "cosign image signing key (in JCasC since 2026-12-20)"
+              fileName: "cosign.key"
+              secretBytes: "${COSIGN_KEY_B64}"
+          - string:
+              scope: GLOBAL
+              id: "cosign-password"
+              description: "cosign key password (in JCasC since 2026-12-20)"
+              secret: "${COSIGN_PASSWORD}"
           - basicSSHUserPrivateKey:
               scope: GLOBAL
               id: "macmini-ssh"
