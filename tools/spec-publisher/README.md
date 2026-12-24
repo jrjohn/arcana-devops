@@ -3,9 +3,10 @@
 把 `arcana-ai-bpm` main 上 `docs/specs/<slug>/` 的每一次提交,發佈成文件中心(BookStack)的一個版本。
 正本永遠是 git;文件中心只能讀和留言。
 
-- 書架 = 專案、書 = slug、頁 = SRS / SDD / UIUX / PR-NOTES / TEST-REPORT / PM-REVIEW。
+- 書架 = 專案、書 = slug、頁 = SRS / SDD / TEST-CASES / UIUX / PR-NOTES / TEST-REPORT / PM-REVIEW。
 - 一頁的版本數 = main 上碰過那個檔案的提交數,所以重跑不會多出版本。
-- SRS / SDD 每一版附一份 Word(照 `app-requirements-skill` 的範本排版)。逐行核對過才上傳。
+- 《產品總規格》:把每份 SRS 依 `docs/specs/product-map.json` 的分區合成一本,含需求 → 設計 → 測試案例的追溯表;內容有變的頁才寫新版本。
+- SRS / SDD / TEST-CASES 每一版附一份 Word(照 `app-requirements-skill` 的範本排版)。逐行核對過才上傳。
 
 ```bash
 rust-script spec-publisher.rs            # 補上缺的版本
