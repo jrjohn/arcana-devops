@@ -622,7 +622,9 @@ impl Book<'_> {
     }
     /// 原始規格(SRS / SDD / 測試案例)裡的那一條。
     fn src(&self, f: &Feature, key: &str, show: &str) -> String {
-        match self.web.and_then(|w| w.src.get(&(f.slug.clone(), key.to_string()))) { Some(u) => format!("[{show}]({u})"), None => show.to_string() }
+        let find = |k: &str| self.web.and_then(|w| w.src.get(&(f.slug.clone(), k.to_string())));
+        // 非功能需求在 SRS 裡是表格的一列,沒有自己的標題可以跳,所以連到那一頁
+        match find(key).or_else(|| if key.starts_with("NFR-") { find("SRS") } else { None }) { Some(u) => format!("[{show}]({u})"), None => show.to_string() }
     }
     /// 這一本裡的那一條需求。
     fn need(&self, f: &Feature, id: &str) -> String {
@@ -697,7 +699,10 @@ fn product_pages(map: &Value, fs: &[Feature], web: Option<&Web>) -> Vec<(String,
         }
     }
     let index: String = k.fs.iter().map(|f| format!("| {} | {} | {} |\n", f.no, f.title, k.src(f, "SRS", &format!("`{}`", f.slug)))).collect();
-    let over = format!("這一本把每個功能的需求合在一起,說明 **AI-BPM 現在應該做到什麼**。\n\n每次有新規格合併進 main,這一本會自動更新。要改內容請走流程,不要在這裡改。\n\n## 分區\n\n| 分區 | 功能數 | 需求數 | 這一區是什麼 |\n|---|---|---|---|\n{table}\n**合計:{total} 條有效的需求。**\n\n沒有放進分區的:\n\n- 被新需求取代的 {ng} 條,列在「{RETIRED}」。\n- 只在開發當下有用的工作事項 {tasks} 條(例如「重新量測」「只改這幾個檔」),列在追溯表,內容在各功能自己的規格裡。\n\n## 編號怎麼追\n\n例:`F012-REQ-BCO-001` = 第 12 個功能的需求 BCO-001。它的第 2 個測試案例是 `F012-TC-BCO-001-2`。\n\n全部 {nr} 條需求、{nd} 段設計、{nc} 個測試案例都在「追溯表」,用 Ctrl+F(Mac 是 ⌘F)找編號。其中 {na} 個測試案例已經對到自動測試,其他的要人工檢視,或測試還沒寫上編號。\n\n## 功能號\n\n| 功能號 | 功能 | 原始規格 |\n|---|---|---|\n{index}");
+    let (en, ei, ec) = fs.iter().flat_map(|f| f.needs.iter().map(move |n| (f, n))).find(|(f, n)| n.cases.len() > 1 && n.id.starts_with("REQ-") && state(map, &f.slug, &n.id) == State::Live)
+        .map_or(("F001", "REQ-A-001", "TC-A-001-2"), |(f, n)| (f.no.as_str(), n.id.as_str(), n.cases[1].id.as_str()));
+    let eg = format!("例:`{en}-{ei}` = 第 {} 個功能的需求 {}。它的第 2 個測試案例是 `{en}-{ec}`。", en[1..].trim_start_matches('0'), &ei[4..]);
+    let over = format!("這一本把每個功能的需求合在一起,說明 **AI-BPM 現在應該做到什麼**。\n\n每次有新規格合併進 main,這一本會自動更新。要改內容請走流程,不要在這裡改。\n\n## 分區\n\n| 分區 | 功能數 | 需求數 | 這一區是什麼 |\n|---|---|---|---|\n{table}\n**合計:{total} 條有效的需求。**\n\n沒有放進分區的:\n\n- 被新需求取代的 {ng} 條,列在「{RETIRED}」。\n- 只在開發當下有用的工作事項 {tasks} 條(例如「重新量測」「只改這幾個檔」),列在追溯表,內容在各功能自己的規格裡。\n\n## 編號怎麼追\n\n{eg}\n\n全部 {nr} 條需求、{nd} 段設計、{nc} 個測試案例都在「追溯表」,用 Ctrl+F(Mac 是 ⌘F)找編號。其中 {na} 個測試案例已經對到自動測試,其他的要人工檢視,或測試還沒寫上編號。\n\n## 功能號\n\n| 功能號 | 功能 | 原始規格 |\n|---|---|---|\n{index}");
     pages.insert(0, (OVERVIEW.into(), over));
     if ng > 0 { pages.push((RETIRED.into(), format!("這些需求已經不算數,以右邊那一條為準。\n\n| 舊的 | 現在看這條 | 為什麼 |\n|---|---|---|\n{gone}"))); }
     pages.push((TRACE.into(), format!("每一條需求對應的設計與測試案例。\n\n| 需求 | 名稱 | 設計 | 測試案例 | 狀態 |\n|---|---|---|---|---|\n{fwd}")));
@@ -939,6 +944,9 @@ mod tests {
         let web = Web { book: "/b".into(), src: [(("s".to_string(), "SDD-A-001".to_string()), "/sdd#x".to_string())].into() };
         let p = product_pages(&map, &feats(), Some(&web));
         let t = &p.iter().find(|x| x.0 == TRACE).unwrap().1;
+        let f = &feats()[0]; let w2 = Web { book: "/b".into(), src: [(("s".to_string(), "SRS".to_string()), "/srs".to_string())].into() };
+        let k = Book { map: &map, fs: &[], web: Some(&w2), page_of: BTreeMap::new() };
+        assert_eq!((k.src(f, "NFR-A-1", "n"), k.src(f, "REQ-A-1", "r")), ("[n](/srs)".into(), "r".into()));   // 只有 NFR 退回整頁
         assert!(t.contains("[F001-REQ-A-001](/b/page/01#bkmrk-f001-req-a-001)") && t.contains("[F001-SDD-A-001](/sdd#x)"));
         assert!(p.iter().any(|x| x.1.contains("<h3 id=\"bkmrk-f001-req-a-001\">F001-REQ-A-001:甲</h3>")));
     }
