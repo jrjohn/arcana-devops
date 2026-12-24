@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.0](https://github.com/jrjohn/arcana-devops/compare/v1.10.0...v1.11.0) (2026-12-24)
+
+
+### Features
+
+* **spec-publisher:** 合成《產品總規格》,編號可從需求追到設計與測試案例 ([#137](https://github.com/jrjohn/arcana-devops/issues/137)) ([aadfc39](https://github.com/jrjohn/arcana-devops/commit/aadfc393edcc41d0e2db9115af111febac601d37))
+
 ## [1.10.0](https://github.com/jrjohn/arcana-devops/compare/v1.9.0...v1.10.0) (2026-12-23)
 
 
