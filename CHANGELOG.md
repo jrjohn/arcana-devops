@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.1](https://github.com/jrjohn/arcana-devops/compare/v1.11.0...v1.11.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ci-disk-gc:** 日誌上限改看對的路徑;沒名字的映像滿 24 小時才刪 ([#142](https://github.com/jrjohn/arcana-devops/issues/142)) ([5057105](https://github.com/jrjohn/arcana-devops/commit/50571058514419a6b0736d948e838c554c787338))
+
 ## [1.11.0](https://github.com/jrjohn/arcana-devops/compare/v1.10.0...v1.11.0) (2026-12-24)
 
 
