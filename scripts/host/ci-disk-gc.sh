@@ -25,7 +25,8 @@ free_g() { df -BG --output=avail /data | tail -1 | tr -dc 0-9; }
 echo "=== $(date '+%F %T') ci-disk-gc start (free=$(free_g)G) ==="
 
 # 1. always-safe reclaim
-docker image prune -f >/dev/null 2>&1
+# until=24h(2026-12-25):classic builder 建置途中的層也是「沒名字的映像」,不帶年齡會刪掉別人正在建的。
+docker image prune -f --filter 'until=24h' >/dev/null 2>&1
 docker builder prune -f --filter 'until=2h' >/dev/null 2>&1
 # REMOVED 2026-05-29: network prune frees ~0 disk but races compose builds (killed rust main #11 net) — see substrate memory
 # docker network prune -f >/dev/null 2>&1
@@ -224,7 +225,7 @@ for line in imgs.splitlines():
     if why and run(["docker","rmi",ref.strip()]):
         print(f"removed {ref.strip()} ({why})")
 PYEOF
-docker image prune -f >/dev/null 2>&1
+docker image prune -f --filter 'until=24h' >/dev/null 2>&1
 # BuildKit cache is never touched by `image prune`; it reached 23 GB. Only entries
 # unused for 24h go, so a running build's cache (seconds/minutes old) is kept.
 docker builder prune -f --filter until=24h 2>/dev/null | tail -1 | sed 's/^/build cache reclaimed: /'
@@ -233,7 +234,11 @@ docker builder prune -f --filter until=24h 2>/dev/null | tail -1 | sed 's/^/buil
 # log-opts would need a dockerd restart). sf-ci grew to 1.4 GB of repeated stack traces and
 # cadvisor to 665 MB, helping /data hit 100%. Truncate any container log over 500 MB in place
 # (the container keeps running and keeps logging); name it so the noisy source is visible.
-for f in /data/docker/containers/*/*-json.log; do
+# 路徑問 docker,不寫死(2026-12-25):data-root 搬到 /data2/docker 後,寫死的 /data/docker 一個檔都
+# 對不到,這段就默默沒作用,/data2 漲到 92%。
+droot=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null)
+[ -d "$droot/containers" ] || echo "log cap: 找不到容器日誌目錄 '$droot/containers' —— 這輪沒檢查日誌大小"
+for f in "$droot"/containers/*/*-json.log; do
   [ -f "$f" ] || continue
   sz=$(stat -c %s "$f" 2>/dev/null || echo 0)
   if [ "$sz" -gt 524288000 ]; then
