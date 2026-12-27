@@ -23,7 +23,7 @@ services:
       DOCKER_HOST: "unix:///var/run/docker.sock"
       CASC_JENKINS_CONFIG: "/var/jenkins_home/casc.yml"
       SECRETS: "/run/secrets/jenkins"
-      JENKINS_ADMIN_PASSWORD: "${JENKINS_ADMIN_PASSWORD:-admin}"
+      JENKINS_ADMIN_PASSWORD: "${JENKINS_ADMIN_PASSWORD:?set JENKINS_ADMIN_PASSWORD in .env}"
       DOCKER_REGISTRY: "${DOCKER_REGISTRY:-localhost:5000}"
       PROJECTS_DIR: "${PROJECTS_DIR}"
       JENKINS_URL: "${JENKINS_URL:-https://your-domain.com/jenkins/}"

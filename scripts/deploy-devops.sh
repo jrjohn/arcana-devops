@@ -167,7 +167,7 @@ fi
 NEED_RESTART=false
 if grep -q '^SONARQUBE_TOKEN=$' "$PROJECT_DIR/.env" 2>/dev/null; then
     log "Generating SonarQube analysis token (GLOBAL_ANALYSIS_TOKEN)..."
-    SQ_TOKEN=$(curl -sf -u admin:admin -X POST \
+    SQ_TOKEN=$(curl -sf -u "admin:${SONARQUBE_ADMIN_PASSWORD:-admin}" -X POST \
         "http://127.0.0.1:9000/sonarqube/api/user_tokens/generate" \
         -d "name=jenkins-ci&type=GLOBAL_ANALYSIS_TOKEN" 2>/dev/null \
         | python3 -c "import sys,json; print(json.load(sys.stdin)['token'])" 2>/dev/null || true)
@@ -181,7 +181,7 @@ if grep -q '^SONARQUBE_TOKEN=$' "$PROJECT_DIR/.env" 2>/dev/null; then
 fi
 if grep -q '^SONARQUBE_EXPORTER_TOKEN=$' "$PROJECT_DIR/.env" 2>/dev/null; then
     log "Generating SonarQube exporter token (USER_TOKEN)..."
-    SQ_EXP_TOKEN=$(curl -sf -u admin:admin -X POST \
+    SQ_EXP_TOKEN=$(curl -sf -u "admin:${SONARQUBE_ADMIN_PASSWORD:-admin}" -X POST \
         "http://127.0.0.1:9000/sonarqube/api/user_tokens/generate" \
         -d "name=exporter&type=USER_TOKEN" 2>/dev/null \
         | python3 -c "import sys,json; print(json.load(sys.stdin)['token'])" 2>/dev/null || true)

@@ -173,15 +173,13 @@ EOF
 # ── 3. Health Check Daemon ────────────────────
 cat > "$AGENT_DIR/check-agent-daemon.sh" << 'HEALTHCHECK'
 #!/bin/bash
-# Jenkins agent health check daemon — API check + log staleness fallback
+# Jenkins agent health check daemon.
+# It looks at the agent's own connection to Jenkins, so this machine needs no Jenkins login.
 AGENT_DIR="$HOME/jenkins-agent"
 PLIST="$HOME/Library/LaunchAgents/com.jenkins.agent.plist"
 LOGFILE="${AGENT_DIR}/check-agent.log"
-REMOTING_LOG="${AGENT_DIR}/remoting/logs/remoting.log.0"
 FAIL_MARKER="${AGENT_DIR}/.failing_since"
-JENKINS_API="http://localhost:18080/jenkins/computer/macmini/api/json?tree=offline,temporarilyOffline"
-JENKINS_AUTH="admin:admin"
-STALE_THRESHOLD=300  # 5 min log staleness = silent disconnect (fallback)
+TUNNEL_PORT=18080
 FAIL_THRESHOLD=120   # 2 min of continuous offline = restart
 CHECK_INTERVAL=30    # check every 30s
 
@@ -213,6 +211,11 @@ mark_offline() {
     fi
 }
 
+agent_connected() {
+    lsof -nP -iTCP:"$TUNNEL_PORT" -sTCP:ESTABLISHED 2>/dev/null \
+        | awk -v to="->127.0.0.1:$TUNNEL_PORT" '$1 == "java" && index($0, to) { found = 1 } END { exit !found }'
+}
+
 echo "$(timestamp) Health check daemon started (PID $$)" >> "$LOGFILE"
 
 while true; do
@@ -230,51 +233,12 @@ while true; do
         continue
     fi
 
-    # 2. Try Jenkins API via SSH tunnel
-    HTTP_CODE=$(curl -s -m 5 -o /tmp/jenkins-agent-status.json -w '%{http_code}' \
-        --user "$JENKINS_AUTH" "$JENKINS_API" 2>/dev/null)
-
-    if [ "$HTTP_CODE" = "200" ]; then
-        OFFLINE=$(python3 -c "import json;d=json.load(open('/tmp/jenkins-agent-status.json'));print(d.get('offline',False))" 2>/dev/null)
-        TEMP_OFFLINE=$(python3 -c "import json;d=json.load(open('/tmp/jenkins-agent-status.json'));print(d.get('temporarilyOffline',False))" 2>/dev/null)
-
-        # Manually taken offline — don't touch
-        if [ "$TEMP_OFFLINE" = "True" ]; then
-            rm -f "$FAIL_MARKER"
-            sleep "$CHECK_INTERVAL"
-            continue
-        fi
-
-        if [ "$OFFLINE" = "False" ]; then
-            rm -f "$FAIL_MARKER"
-            sleep "$CHECK_INTERVAL"
-            continue
-        fi
-
-        # Jenkins says offline
+    # 2. Is the agent connected through the tunnel? A dead tunnel closes this connection
+    #    (ServerAliveInterval), and so does Jenkins when it drops the agent.
+    if agent_connected; then
+        rm -f "$FAIL_MARKER"
+    else
         mark_offline "$NOW"
-        sleep "$CHECK_INTERVAL"
-        continue
-    fi
-
-    # 3. Fallback: API unreachable (tunnel down) — use log staleness
-    if [ -f "$REMOTING_LOG" ]; then
-        LOG_MTIME=$(stat -f %m "$REMOTING_LOG" 2>/dev/null)
-        LOG_AGE=$(( NOW - LOG_MTIME ))
-
-        LAST_STATUS=$(grep -E '(Connected$|Failed to connect|Terminated)' "$REMOTING_LOG" | tail -1)
-
-        if echo "$LAST_STATUS" | grep -q 'Connected$' && [ "$LOG_AGE" -gt "$STALE_THRESHOLD" ]; then
-            mark_offline "$NOW"
-            sleep "$CHECK_INTERVAL"
-            continue
-        fi
-
-        if echo "$LAST_STATUS" | grep -qE 'Failed to connect|Terminated'; then
-            mark_offline "$NOW"
-            sleep "$CHECK_INTERVAL"
-            continue
-        fi
     fi
 
     sleep "$CHECK_INTERVAL"

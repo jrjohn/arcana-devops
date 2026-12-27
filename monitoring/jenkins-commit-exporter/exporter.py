@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 JENKINS_URL = os.environ.get("JENKINS_URL", "http://jenkins:8080")
 JENKINS_USER = os.environ.get("JENKINS_USER", "admin")
-JENKINS_PASSWORD = os.environ.get("JENKINS_PASSWORD", "admin")
+JENKINS_PASSWORD = os.environ["JENKINS_PASSWORD"]
 PUSHGATEWAY_URL = os.environ.get("PUSHGATEWAY_URL", "http://pushgateway:9091")
 POLL_INTERVAL = int(os.environ.get("POLL_INTERVAL", "60"))
 
