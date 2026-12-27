@@ -82,7 +82,7 @@ services:
     environment:
       JENKINS_URL: "http://jenkins:8080/jenkins"
       JENKINS_USER: "${JENKINS_ADMIN_USER:-admin}"
-      JENKINS_PASSWORD: "${JENKINS_ADMIN_PASSWORD:-admin}"
+      JENKINS_PASSWORD: "${JENKINS_ADMIN_PASSWORD:?set JENKINS_ADMIN_PASSWORD in .env}"
       PUSHGATEWAY_URL: "http://pushgateway:9091"
       POLL_INTERVAL: "60"
     depends_on:

@@ -340,12 +340,12 @@ stage('Deploy to TestFlight') {
 
 ```bash
 # 取得 CSRF crumb
-CRUMB=$(curl -s -u admin:admin -c /tmp/j.cookie \
+CRUMB=$(curl -s -u "admin:$JENKINS_ADMIN_PASSWORD" -c /tmp/j.cookie \
   "https://arcana.boo/jenkins/crumbIssuer/api/json" | \
   python3 -c "import sys,json;d=json.load(sys.stdin);print(d['crumb'])")
 
 # 建立 Secret text credential
-curl -X POST -u admin:admin -b /tmp/j.cookie \
+curl -X POST -u "admin:$JENKINS_ADMIN_PASSWORD" -b /tmp/j.cookie \
   -H "Jenkins-Crumb: $CRUMB" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   "https://arcana.boo/jenkins/credentials/store/system/domain/_/createCredentials" \
@@ -554,12 +554,12 @@ body = {
 
 ```bash
 # 取得 crumb
-CRUMB=$(curl -s -u admin:admin -c /tmp/j.cookie \
+CRUMB=$(curl -s -u "admin:$JENKINS_ADMIN_PASSWORD" -c /tmp/j.cookie \
   "https://arcana.boo/jenkins/crumbIssuer/api/json" | \
   python3 -c "import sys,json;d=json.load(sys.stdin);print(d['crumb'])")
 
 # 觸發建置
-curl -X POST -u admin:admin -b /tmp/j.cookie \
+curl -X POST -u "admin:$JENKINS_ADMIN_PASSWORD" -b /tmp/j.cookie \
   -H "Jenkins-Crumb: $CRUMB" \
   "https://arcana.boo/jenkins/job/ios-app/build"
 ```

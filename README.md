@@ -52,6 +52,12 @@ cd devops-starter-kit
 cp .env.example .env
 ```
 
+Set the Jenkins admin password. There is no default, and compose refuses to start without it:
+
+```bash
+sed -i.bak "s/^JENKINS_ADMIN_PASSWORD=.*/JENKINS_ADMIN_PASSWORD=$(openssl rand -hex 20)/" .env && rm .env.bak
+```
+
 Edit `.env` and set `PROJECTS_DIR` to the **absolute path** where your project repos are cloned:
 
 ```env
@@ -70,7 +76,7 @@ Wait ~2 minutes for Jenkins to initialize, then:
 
 | Service | URL | Credentials |
 |---------|-----|-------------|
-| Jenkins | http://localhost:8080 | admin / admin |
+| Jenkins | http://localhost:8080 | admin / the password from `.env` |
 | SonarQube | http://localhost:9000 | admin / admin |
 | Registry | http://localhost:5000/v2/_catalog | — |
 
@@ -262,7 +268,7 @@ flowchart LR
 - **Docker Socket Passthrough**: Jenkins container mounts `/var/run/docker.sock` — container has full host Docker access (necessary for DinD builds, but a security trade-off)
 - **Inline Pipeline Scripts**: Pipelines are embedded in job XML, not separate Jenkinsfile in each repo — harder to version per-project
 - **Single-Node Jenkins**: No HA or controller/agent clustering — suitable for dev/staging, not production at scale
-- **Default Credentials**: admin/admin for Jenkins, SonarQube, Grafana — must be changed for any non-local deployment
+- **Default Credentials**: Jenkins has none (you set it in `.env`). SonarQube and Grafana start with admin/admin — must be changed for any non-local deployment
 - **PROJECTS_DIR Must Be Absolute**: Required for `docker compose run` volume mounts — relative paths silently break embedded/mobile pipelines
 - **QEMU Emulation Overhead**: Android and HarmonyOS builds use x86_64 emulation on ARM64 hosts — slower than native
 - **2/15 SonarQube Skipped**: ESP32 (C/C++ requires Developer Edition), Windows (remote agent without SonarQube connectivity)
@@ -419,8 +425,8 @@ This repo doubles as the **versioned backup of the live Jenkins controller** (bl
 
 ```bash
 # from this repo, with the controller reachable
-for j in $(curl -s -u admin:admin "$JENKINS/api/json" | jq -r '.jobs[].name'); do
-  curl -s -u admin:admin "$JENKINS/job/$j/config.xml" > "jobs/$j.xml"
+for j in $(curl -s -u "admin:$JENKINS_ADMIN_PASSWORD" "$JENKINS/api/json" | jq -r '.jobs[].name'); do
+  curl -s -u "admin:$JENKINS_ADMIN_PASSWORD" "$JENKINS/job/$j/config.xml" > "jobs/$j.xml"
 done
 git add -A jobs && git commit -m "chore(backup): refresh Jenkins job configs"
 ```
@@ -428,7 +434,7 @@ git add -A jobs && git commit -m "chore(backup): refresh Jenkins job configs"
 **Restore a job** from backup:
 
 ```bash
-curl -s -u admin:admin -H "Jenkins-Crumb:$CRUMB" -H "Content-Type:text/xml" \
+curl -s -u "admin:$JENKINS_ADMIN_PASSWORD" -H "Jenkins-Crumb:$CRUMB" -H "Content-Type:text/xml" \
   --data-binary @jobs/<name>.xml "$JENKINS/createItem?name=<name>"
 ```
 
@@ -561,7 +567,7 @@ For iOS (Mac) or Windows pipelines, configure SSH agents via `.env`:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PROJECTS_DIR` | *(required)* | **Absolute path** to project repos directory. Mounted into Jenkins at the same path so `docker compose run` volume mounts work correctly. |
-| `JENKINS_ADMIN_PASSWORD` | `admin` | Jenkins admin password |
+| `JENKINS_ADMIN_PASSWORD` | *(none, required)* | Jenkins admin password. Compose refuses to start without it. Generate one: `openssl rand -hex 20` |
 | `DOCKER_GID` | `999` | Docker group ID on host (run `getent group docker \| cut -d: -f3`) |
 | `TZ` | `Asia/Taipei` | Timezone |
 | `DOCKER_REGISTRY` | `localhost:5000` | Docker registry address |
