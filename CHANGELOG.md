@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.2](https://github.com/jrjohn/arcana-devops/compare/v1.11.1...v1.11.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **security:** require a Jenkins admin password instead of a default one ([#156](https://github.com/jrjohn/arcana-devops/issues/156)) ([9f0a30b](https://github.com/jrjohn/arcana-devops/commit/9f0a30b0d211b12b69770c56679215a6e53fa3c4))
+
 ## [1.11.1](https://github.com/jrjohn/arcana-devops/compare/v1.11.0...v1.11.1) (2026-12-25)
 
 
