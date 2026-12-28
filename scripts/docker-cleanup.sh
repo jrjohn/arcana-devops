@@ -57,9 +57,47 @@ done
 echo "[2] Registry garbage collection..." >> "$LOG"
 docker exec registry bin/registry garbage-collect /etc/docker/registry/config.yml --delete-untagged >> "$LOG" 2>&1
 
-# 3. Prune unused images (older than 24h to avoid deleting active builds)
-echo "[3] Pruning unused images..." >> "$LOG"
-docker image prune -a -f --filter 'until=6h' >> "$LOG" 2>&1
+# 3. Remove images that no container uses and whose tag was last set more than 24 hours ago.
+# Not `docker image prune -a --filter until=…`: with the containerd image store it uses the age of the
+# NAME. A fixed tag such as node-app:1.0.0 was first set long ago, so a minutes-old image was removed
+# before its build could push it (nodejs main #658, 2026-12-29).
+# Pruning makes containerd collect garbage, and that removes layers another build is still downloading:
+# "rename .../ingest/...: no such file or directory" (2026-12: 10 of 13 failed downloads fell into the
+# minutes of ci-disk-gc). So wait for a quiet moment: no download wrote anything for 20 seconds.
+# Returns 1 if there is none within DOWNLOAD_WAIT seconds (default 600).
+INGEST="${INGEST:-/data/containerd/io.containerd.content.v1.content/ingest}"
+downloads_quiet() {
+    local end=$(( $(date +%s) + ${DOWNLOAD_WAIT:-600} )) recent
+    while :; do
+        recent=$(find "$INGEST" -name data -newermt '-20 seconds' 2>/dev/null | head -1)
+        [ -z "$recent" ] && return 0
+        [ "$(date +%s)" -ge "$end" ] && return 1
+        sleep 5
+    done
+}
+
+remove_old_images() {
+    local used now ref id tagged age
+    # Keep what a container uses by ID, and also the name it was created from: the name may belong to
+    # another image by now, but recreating the container needs it. docker leaves out ":latest".
+    used=$(docker ps -aq | xargs -r docker inspect -f '{{.Image}}{{"\n"}}{{.Config.Image}}{{"\n"}}{{.Config.Image}}:latest')
+    now=$(date +%s)
+    docker images --format '{{.Repository}}:{{.Tag}}' | grep -v '<none>' | while read -r ref; do
+        read -r id tagged < <(docker image inspect -f '{{.ID}} {{.Metadata.LastTagTime.Unix}}' "$ref" 2>/dev/null)
+        [ -n "$id" ] || continue
+        grep -qxF -e "$id" -e "$ref" <<< "$used" && continue
+        # Unknown time (or the zero time, which is negative): keep the image.
+        [[ "$tagged" =~ ^[1-9][0-9]*$ ]] || continue
+        age=$(( (now - tagged) / 3600 ))
+        [ "$age" -ge "${KEEP_HOURS:-24}" ] || continue
+        # No -f: docker itself refuses while a container uses the image.
+        docker rmi "$ref" >/dev/null 2>&1 && echo "  removed $ref (tag set ${age}h ago)"
+    done
+    docker image prune -f --filter 'until=24h'
+}
+echo "[3] Removing unused images..." >> "$LOG"
+downloads_quiet || echo "  a download is still running, cleaning anyway" >> "$LOG"
+remove_old_images >> "$LOG" 2>&1
 
 # 4. Prune build cache
 echo "[4] Pruning build cache..." >> "$LOG"
