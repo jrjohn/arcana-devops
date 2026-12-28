@@ -22,11 +22,15 @@ LOG=/var/log/plugin-update-bot.log
 exec >> "$LOG" 2>&1
 echo "=== $(date '+%F %T') plugin-update-bot start ==="
 
+# Credentials go through stdin or the environment: arguments are visible to every process on the host.
+jenkins() { printf 'user = "%s"\n' "$JC" | curl -sf -K - "$@"; }
+github() { printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | curl -sf -K - "$@"; }
+
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 
 # 1. proposed target list = live versions overridden by update-center updates
-curl -sf -u "$JC" "$J/pluginManager/api/json?depth=1" > "$WORK/installed.json"
-curl -sf -u "$JC" "$J/updateCenter/site/default/api/json?depth=2" > "$WORK/uc.json"
+jenkins "$J/pluginManager/api/json?depth=1" > "$WORK/installed.json"
+jenkins "$J/updateCenter/site/default/api/json?depth=2" > "$WORK/uc.json"
 python3 - "$WORK" <<'PY'
 import json, sys
 w = sys.argv[1]
@@ -46,7 +50,11 @@ if [ "$N" = 0 ]; then echo "no plugin updates available — done"; exit 0; fi
 echo "$N plugin updates proposed"
 
 # 2. branch + commit (force-updated weekly; one rolling PR like Renovate)
-git clone -q --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}.git" "$WORK/repo"
+# The helper runs again for the push, so the token is not in .git/config either.
+export GIT_TOKEN=$TOKEN
+git clone -q --depth 1 -c credential.helper= \
+  -c credential.helper='!f() { echo username=x-access-token; echo "password=$GIT_TOKEN"; }; f' \
+  "https://github.com/${REPO}.git" "$WORK/repo"
 cd "$WORK/repo"
 git checkout -q -B "$BRANCH"
 {
@@ -62,13 +70,13 @@ git -c user.name="plugin-update-bot" -c user.email="ci@arcana.boo" \
 git push -qf origin "$BRANCH"
 
 # 3. open PR unless one is already open for the branch
-OPEN=$(curl -sf -H "Authorization: Bearer $TOKEN" \
+OPEN=$(github \
   "https://api.github.com/repos/$REPO/pulls?head=jrjohn:$BRANCH&state=open" \
   | python3 -c "import sys,json;print(len(json.load(sys.stdin)))")
 if [ "$OPEN" = 0 ]; then
   printf '{"title":"chore(jenkins): plugin updates — %s plugins (%s)","head":"%s","base":"main","body":"Weekly Jenkins plugin update proposal generated from the live update center by plugin-update-bot.\\n\\nMerging = intent only. Apply in a maintenance window with `sudo scripts/host/apply-plugin-updates.sh` (downloads .jpi, safeRestart, polls back up, then refresh the freeze snapshot)."}' \
     "$N" "$(date '+%F')" "$BRANCH" > "$WORK/pr.json"
-  curl -sf -H "Authorization: Bearer $TOKEN" -X POST \
+  github -X POST \
     "https://api.github.com/repos/$REPO/pulls" -d @"$WORK/pr.json" \
     | python3 -c "import sys,json;print('opened PR #%s' % json.load(sys.stdin)['number'])"
 else

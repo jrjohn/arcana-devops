@@ -8,7 +8,8 @@
 #             (1.0.0 tags are stale; trivy's remote fetch fails on them, docker has them cached).
 #   history : full git history of every public repo (secrets committed then deleted)
 set -uo pipefail
-VER="${SAFE_QUBE_VERSION:-0.7.1}"
+VER="${SAFE_QUBE_VERSION:-$(tr -d '[:space:]' < "$(dirname "${BASH_SOURCE[0]}")/../../tools/safe-qube.version")}"
+[ -n "$VER" ] || { echo "no safe-qube version"; exit 1; }
 IMG="arcana.boo/arcana/safe-qube:$VER"
 DAY=$(date +%F); OUT=/data/safe-qube/nightly/$DAY; REPOS=/data2/safe-qube/repos
 mkdir -p "$OUT" "$REPOS"
@@ -25,7 +26,7 @@ declare -A JOB=(
   [arcana-ios]=ios-app-mb
 )
 for r in "${!JOB[@]}"; do
-  curl -sgf -u "$JC" "$J/${JOB[$r]}/job/main/lastCompletedBuild/artifact/safe-qube-reports/safe-qube.json" \
+  printf 'user = "%s"\n' "$JC" | curl -sgf -K - "$J/${JOB[$r]}/job/main/lastCompletedBuild/artifact/safe-qube-reports/safe-qube.json" \
     -o "$OUT/source-$r.json" || echo "source $r: no report on main"
 done
 
