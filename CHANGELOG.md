@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.3](https://github.com/jrjohn/arcana-devops/compare/v1.11.2...v1.11.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **monitoring:** require a Grafana admin password ([#158](https://github.com/jrjohn/arcana-devops/issues/158)) ([8cd99e9](https://github.com/jrjohn/arcana-devops/commit/8cd99e989f9e583f4e269c29a8d772683f629bc0))
+
 ## [1.11.2](https://github.com/jrjohn/arcana-devops/compare/v1.11.1...v1.11.2) (2026-12-27)
 
 
