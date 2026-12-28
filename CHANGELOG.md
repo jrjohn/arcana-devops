@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.4](https://github.com/jrjohn/arcana-devops/compare/v1.11.3...v1.11.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* **jenkins:** read passwords from files, not from the container environment ([#160](https://github.com/jrjohn/arcana-devops/issues/160)) ([7644efc](https://github.com/jrjohn/arcana-devops/commit/7644efc6fde868ffeaeeb86cd2739fc8f9c12588))
+
 ## [1.11.3](https://github.com/jrjohn/arcana-devops/compare/v1.11.2...v1.11.3) (2026-12-28)
 
 
