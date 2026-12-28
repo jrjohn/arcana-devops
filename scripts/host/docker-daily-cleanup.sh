@@ -16,7 +16,23 @@ before=$(df -h /data | awk 'NR==2{print $5" used, "$4" free"}')
 used=$(docker ps -a --format '{{.Image}}')
 in_use() { echo "$used" | grep -qxF "$1"; }
 
+# Pruning makes containerd collect garbage, and that removes layers another build is still downloading:
+# "rename .../ingest/...: no such file or directory" (2026-12: 10 of 13 failed downloads fell into the
+# minutes of ci-disk-gc). So wait for a quiet moment: no download wrote anything for 20 seconds.
+# Returns 1 if there is none within DOWNLOAD_WAIT seconds (default 600).
+INGEST="${INGEST:-/data/containerd/io.containerd.content.v1.content/ingest}"
+downloads_quiet() {
+    local end=$(( $(date +%s) + ${DOWNLOAD_WAIT:-600} )) recent
+    while :; do
+        recent=$(find "$INGEST" -name data -newermt '-20 seconds' 2>/dev/null | head -1)
+        [ -z "$recent" ] && return 0
+        [ "$(date +%s)" -ge "$end" ] && return 1
+        sleep 5
+    done
+}
+
 if [ $DRY = 0 ]; then
+  downloads_quiet || echo "a download is still running after ${DOWNLOAD_WAIT:-600} s, cleaning anyway"
   docker builder prune -f 2>&1 | tail -1
   docker image prune -f 2>&1 | tail -1
 fi
