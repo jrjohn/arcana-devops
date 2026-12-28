@@ -52,7 +52,7 @@ cd devops-starter-kit
 cp .env.example .env
 ```
 
-Set the Jenkins admin password. There is no default, and compose refuses to start without it:
+Set the Jenkins admin password. There is no default:
 
 ```bash
 sed -i.bak "s/^JENKINS_ADMIN_PASSWORD=.*/JENKINS_ADMIN_PASSWORD=$(openssl rand -hex 20)/" .env && rm .env.bak
@@ -65,6 +65,12 @@ PROJECTS_DIR=/home/your-user/devops-projects
 ```
 
 > **Why absolute?** Pipelines using `docker compose run` (ESP32, Android, HarmonyOS, .NET) create new containers with volume mounts. The Docker daemon resolves these paths on the **host**, so relative paths won't work. The directory is mounted into the Jenkins container at the same path, ensuring host and container paths match.
+
+Write the passwords and tokens from `.env` into files that Jenkins reads. They are not environment variables of the Jenkins container, because every build on the controller would inherit those. Run it again, and restart Jenkins, after you change one of them:
+
+```bash
+scripts/host/jenkins-secrets-from-env.sh
+```
 
 ### 2. Start core services
 
@@ -567,7 +573,7 @@ For iOS (Mac) or Windows pipelines, configure SSH agents via `.env`:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PROJECTS_DIR` | *(required)* | **Absolute path** to project repos directory. Mounted into Jenkins at the same path so `docker compose run` volume mounts work correctly. |
-| `JENKINS_ADMIN_PASSWORD` | *(none, required)* | Jenkins admin password. Compose refuses to start without it. Generate one: `openssl rand -hex 20` |
+| `JENKINS_ADMIN_PASSWORD` | *(none, required)* | Jenkins admin password. `scripts/host/jenkins-secrets-from-env.sh` stops without it. Generate one: `openssl rand -hex 20` |
 | `DOCKER_GID` | `999` | Docker group ID on host (run `getent group docker \| cut -d: -f3`) |
 | `TZ` | `Asia/Taipei` | Timezone |
 | `DOCKER_REGISTRY` | `localhost:5000` | Docker registry address |

@@ -8,7 +8,9 @@ import hudson.util.Secret
 
 def jenkins = Jenkins.instance
 def env = System.getenv()
-def sonarToken = env['SONARQUBE_TOKEN'] ?: ''
+// From the file, not from the environment: builds on the controller inherit the environment.
+def tokenFile = new File(env['SECRETS'] ?: '/run/secrets/jenkins', 'SONARQUBE_TOKEN')
+def sonarToken = tokenFile.canRead() ? tokenFile.text.trim() : ''
 def sonarUrl = env['SONAR_HOST_URL'] ?: 'http://sonarqube:9000'
 
 // Create or update SonarQube token credential

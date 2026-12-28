@@ -22,20 +22,19 @@ services:
       JAVA_OPTS: "-Xmx1g -Xms512m -Duser.timezone=${TZ:-Asia/Taipei} -Djenkins.install.runSetupWizard=false -Djenkins.websocket.idleTimeout=600 -Djenkins.websocket.pingInterval=15"
       DOCKER_HOST: "unix:///var/run/docker.sock"
       CASC_JENKINS_CONFIG: "/var/jenkins_home/casc.yml"
+      # Passwords and tokens come from files (scripts/host/jenkins-secrets-from-env.sh), never from
+      # variables here: builds on the controller inherit its environment, also those of pull requests.
       SECRETS: "/run/secrets/jenkins"
-      JENKINS_ADMIN_PASSWORD: "${JENKINS_ADMIN_PASSWORD:?set JENKINS_ADMIN_PASSWORD in .env}"
       DOCKER_REGISTRY: "${DOCKER_REGISTRY:-localhost:5000}"
       PROJECTS_DIR: "${PROJECTS_DIR}"
       JENKINS_URL: "${JENKINS_URL:-https://your-domain.com/jenkins/}"
       JENKINS_OPTS: "${JENKINS_OPTS:---prefix=/jenkins}"
-      GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
       MACMINI_HOST: "${MACMINI_HOST:-}"
       MACMINI_USER: "${MACMINI_USER:-}"
       MACMINI_REMOTE_FS: "${MACMINI_REMOTE_FS:-/Users/jenkins/agent}"
       WINDOWS_HOST: "${WINDOWS_HOST:-}"
       WINDOWS_USER: "${WINDOWS_USER:-}"
       WINDOWS_REMOTE_FS: "${WINDOWS_REMOTE_FS:-C:\\jenkins-agent}"
-      SONARQUBE_TOKEN: "${SONARQUBE_TOKEN:-}"
       SONAR_HOST_URL: "${SONAR_HOST_URL:-http://sonarqube:9000/sonarqube}"
     group_add:
       - "${DOCKER_GID:-999}"

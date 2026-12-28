@@ -73,6 +73,7 @@ docker compose build jenkins
 
 # ── Start core services ───────────────────────
 log "Starting core services (Jenkins + SonarQube)..."
+scripts/host/jenkins-secrets-from-env.sh "$PROJECT_DIR"
 docker compose up -d
 
 # ── Start Nexus Repository Manager ────────────
@@ -193,7 +194,8 @@ if grep -q '^SONARQUBE_EXPORTER_TOKEN=$' "$PROJECT_DIR/.env" 2>/dev/null; then
 fi
 if [ "$NEED_RESTART" = true ]; then
     log "Recreating services to pick up new tokens..."
-    docker compose up -d jenkins
+    scripts/host/jenkins-secrets-from-env.sh "$PROJECT_DIR"
+    docker compose up -d --force-recreate jenkins
     docker compose -f docker-compose.monitoring.yml up -d sonarqube-exporter
 fi
 
