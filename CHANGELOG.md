@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.7](https://github.com/jrjohn/arcana-devops/compare/v1.11.6...v1.11.7) (2026-12-28)
+
+
+### Bug Fixes
+
+* **host:** the image clean-up looks at the age of the tag, not of the name ([#166](https://github.com/jrjohn/arcana-devops/issues/166)) ([8223b98](https://github.com/jrjohn/arcana-devops/commit/8223b98a0560b9084879ceedd0e5009ad87c555c))
+
 ## [1.11.6](https://github.com/jrjohn/arcana-devops/compare/v1.11.5...v1.11.6) (2026-12-28)
 
 
