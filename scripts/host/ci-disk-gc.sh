@@ -22,7 +22,28 @@ KEEP=3
 LOG=/var/log/ci-disk-gc.log
 free_g() { df -BG --output=avail /data | tail -1 | tr -dc 0-9; }
 
+# Pruning makes containerd collect garbage, and that removes layers another build is still downloading:
+# "rename .../ingest/...: no such file or directory" (2026-12: 10 of 13 failed downloads fell into the
+# minutes of ci-disk-gc). So wait for a quiet moment: no download wrote anything for 20 seconds.
+# Returns 1 if there is none within DOWNLOAD_WAIT seconds (default 600).
+INGEST="${INGEST:-/data/containerd/io.containerd.content.v1.content/ingest}"
+downloads_quiet() {
+    local end=$(( $(date +%s) + ${DOWNLOAD_WAIT:-600} )) recent
+    while :; do
+        recent=$(find "$INGEST" -name data -newermt '-20 seconds' 2>/dev/null | head -1)
+        [ -z "$recent" ] && return 0
+        [ "$(date +%s)" -ge "$end" ] && return 1
+        sleep 5
+    done
+}
+
 echo "=== $(date '+%F %T') ci-disk-gc start (free=$(free_g)G) ==="
+
+if ! downloads_quiet; then
+    # A full disk breaks every build, a removed layer only one.
+    [ "$(free_g)" -ge "${FORCE_BELOW_GB:-15}" ] && { echo "a download is running, next try in 20 minutes"; exit 0; }
+    echo "a download is running, but the disk is nearly full: cleaning anyway"
+fi
 
 # 1. always-safe reclaim
 # until=24h(2026-12-25):classic builder 建置途中的層也是「沒名字的映像」,不帶年齡會刪掉別人正在建的。

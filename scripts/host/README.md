@@ -7,7 +7,7 @@ when /data is 100% full or docker itself is wedged). Synced from the live host
 | file | install path | cadence | role |
 |---|---|---|---|
 | `ci-watchdog.sh` | `/usr/local/bin/` | cron */15 | self-heal + SendGrid alert (Jenkins offline, agent dead, disk pressure, SonarQube ES read-only) |
-| `ci-disk-gc.sh` | `/usr/local/bin/` | cron */20 | age-based (>6h) `*:build-N` image GC + stale `arcana-ci-*` test-container reaper + idle CI network reaper |
+| `ci-disk-gc.sh` | `/usr/local/bin/` | cron */20 | age-based (>6h) `*:build-N` image GC + stale `arcana-ci-*` test-container reaper + idle CI network reaper; waits while a docker download runs |
 | `ci-remediate.sh` | `/usr/local/bin/` | on demand (watchdog) | remediation actions: prune-disk, online-builtin, restart-sonarqube, … |
 | `jenkins-auto-upgrade.sh` | `/usr/local/bin/` | cron 1st Sunday 04:00 | Jenkins core + plugin upgrade, verified by a real build, automatic rollback (see below) |
 | `cron.d/*` | `/etc/cron.d/` | — | cron definitions for the above |
