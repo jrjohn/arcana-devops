@@ -574,7 +574,7 @@ For iOS (Mac) or Windows pipelines, configure SSH agents via `.env`:
 | `SONAR_DB_USER` | `sonarqube` | SonarQube PostgreSQL user |
 | `SONAR_DB_PASSWORD` | `sonarqube` | SonarQube PostgreSQL password |
 | `GRAFANA_ADMIN_USER` | `admin` | Grafana admin user |
-| `GRAFANA_ADMIN_PASSWORD` | `admin` | Grafana admin password |
+| `GRAFANA_ADMIN_PASSWORD` | none, required | Grafana admin password, used only when the Grafana database is created; change it later in Grafana |
 | `SONARQUBE_TOKEN` | *(empty)* | SonarQube API token (used by Jenkins analysis + monitoring exporter) |
 | `SONAR_HOST_URL` | `http://sonarqube:9000` | SonarQube server URL (override for remote agents) |
 | `NEXUS_ADMIN_PASSWORD` | `admin` | Nexus Repository Manager admin password |
