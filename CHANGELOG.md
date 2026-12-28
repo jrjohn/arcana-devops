@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.5](https://github.com/jrjohn/arcana-devops/compare/v1.11.4...v1.11.5) (2026-12-28)
+
+
+### Bug Fixes
+
+* **security:** keep passwords and tokens out of command lines ([#162](https://github.com/jrjohn/arcana-devops/issues/162)) ([8ca005a](https://github.com/jrjohn/arcana-devops/commit/8ca005a421798632d17949f281b9c4592d3b4df6))
+
 ## [1.11.4](https://github.com/jrjohn/arcana-devops/compare/v1.11.3...v1.11.4) (2026-12-28)
 
 
