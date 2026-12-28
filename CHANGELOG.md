@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.6](https://github.com/jrjohn/arcana-devops/compare/v1.11.5...v1.11.6) (2026-12-28)
+
+
+### Bug Fixes
+
+* **host:** the disk clean-up waits for running image downloads ([#164](https://github.com/jrjohn/arcana-devops/issues/164)) ([dd0f62a](https://github.com/jrjohn/arcana-devops/commit/dd0f62ae400ab2a8ad14c88336384f1759cc7226))
+
 ## [1.11.5](https://github.com/jrjohn/arcana-devops/compare/v1.11.4...v1.11.5) (2026-12-28)
 
 
