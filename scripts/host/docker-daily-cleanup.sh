@@ -39,8 +39,8 @@ docker images --format '{{.Repository}}:{{.Tag}}|{{.CreatedAt}}' | grep -E '_pr-
       [ "$age" -gt 86400 ] && ! in_use "$ref" && rmi "$ref"
     done
 
-# 5. safe-qube: keep the CI-pinned version (fleet main) and the nightly default
-keep=$(grep -ohE 'SAFE_QUBE_VERSION:-[0-9.]+' /data/devops/scripts/host/safe-qube-nightly.sh | cut -d- -f2)
+# 5. safe-qube: keep the CI-pinned version (fleet main) and the one of the nightly sweep
+keep=$(tr -d '[:space:]' < /data/devops/tools/safe-qube.version)
 pinned=$(curl -sf https://raw.githubusercontent.com/jrjohn/arcana-cloud-rust/main/tools/safe-qube.version | tr -d '[:space:]')
 docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '/arcana/safe-qube:' | while read -r ref; do
   v=${ref##*:}

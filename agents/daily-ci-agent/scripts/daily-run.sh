@@ -35,7 +35,8 @@ chmod 664 /root/.gitconfig 2>/dev/null || true
 
 # Re-auth gh as claude-agent (since runuser drops creds; refresh from env)
 if [ -n "${GH_TOKEN:-}" ]; then
-  /usr/sbin/runuser -u claude-agent -- bash -c "echo \"$GH_TOKEN\" | gh auth login --with-token 2>/dev/null && gh auth setup-git 2>/dev/null" || true
+  # Through stdin: arguments are visible to every process on the host.
+  printf '%s\n' "$GH_TOKEN" | /usr/sbin/runuser -u claude-agent -- bash -c 'gh auth login --with-token 2>/dev/null && gh auth setup-git 2>/dev/null' || true
 fi
 
 echo "=== ${LOG_PREFIX} daily-run start ==="
