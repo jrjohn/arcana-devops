@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.9](https://github.com/jrjohn/arcana-devops/compare/v1.11.8...v1.11.9) (2026-12-30)
+
+
+### Bug Fixes
+
+* **daily-agent:** a crashed run still leaves a report and sends the mail ([#175](https://github.com/jrjohn/arcana-devops/issues/175)) ([d172eb4](https://github.com/jrjohn/arcana-devops/commit/d172eb4abefdedc58caa5bac65e32f37787d03e4))
+
 ## [1.11.8](https://github.com/jrjohn/arcana-devops/compare/v1.11.7...v1.11.8) (2026-12-30)
 
 
