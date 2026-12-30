@@ -12,6 +12,7 @@ REPORT_DATE=$(date +%F)
 REPORT_DIR=/data/ci-reports
 REPORT_PATH="${REPORT_DIR}/${REPORT_DATE}.md"
 PROMPT_FILE=/opt/prompt/daily.md
+CLAUDE_LOGIN=/root/.claude/.credentials.json
 CLAUDE_BIN=$(command -v claude || echo /usr/local/bin/claude)
 
 mkdir -p "$REPORT_DIR" /tmp/repos
@@ -41,34 +42,29 @@ fi
 
 echo "=== ${LOG_PREFIX} daily-run start ==="
 
-if [ ! -x "$CLAUDE_BIN" ]; then
-  echo "ERROR: claude CLI not found at $CLAUDE_BIN"; exit 1
-fi
-if [ ! -r "$PROMPT_FILE" ]; then
-  echo "ERROR: prompt file missing: $PROMPT_FILE"; exit 1
-fi
-if [ ! -f /root/.claude/.credentials.json ]; then
-  echo "ERROR: Claude not authenticated. Run: docker exec -it daily-ci-agent claude /login"
-  echo "# Daily CI report — ${REPORT_DATE}" > "$REPORT_PATH"
-  echo "" >> "$REPORT_PATH"
-  echo "**ERROR**: Claude CLI not authenticated in container. Re-run OAuth setup." >> "$REPORT_PATH"
-  exit 1
-fi
+# When the agent cannot run, the script still writes a report and goes on to the mail at the end:
+# until 2026-12-30 it just stopped here, and nobody heard of an expired login.
+GUARDED=yes
+no_agent() {
+  echo "ERROR: $1"
+  printf '# Daily CI report — %s\n\n## Summary\n- Needs human review: 1\n\n## Needs human review\n### the agent did not run\n%s\n' \
+    "$REPORT_DATE" "$1" > "$REPORT_PATH"
+  GUARDED=no
+}
+[ -x "$CLAUDE_BIN" ] || no_agent "The Claude CLI is missing: $CLAUDE_BIN"
+[ -r "$PROMPT_FILE" ] || no_agent "The instructions are missing: $PROMPT_FILE"
+[ -f "$CLAUDE_LOGIN" ] || no_agent "Claude is not signed in. Run: docker exec -it daily-ci-agent claude /login"
 
 export REPORT_PATH REPORT_DATE
 
 # The agent may stop a build only through jenkins-stop (it first checks whether the build just waits
 # for a lock); a hook blocks the direct way. Without this guard the agent does not run.
 AGENT_TOOLS=${AGENT_TOOLS:-/opt/agent}
-GUARDED=yes
 probe='{"tool_name":"Bash","tool_input":{"command":"curl http://jenkins:8080/jenkins/job/a/1/stop"}}'
 rc=0; printf '%s' "$probe" | python3 "$AGENT_TOOLS/guard-jenkins.py" >/dev/null 2>&1 || rc=$?
 # python also answers 2 when the file is missing, so its presence is checked on its own.
 if [ "$rc" != 2 ] || [ ! -r "$AGENT_TOOLS/guard-jenkins.py" ] || [ ! -x "$AGENT_TOOLS/jenkins-stop" ] || ! python3 -m json.tool "$AGENT_TOOLS/agent-settings.json" >/dev/null 2>&1; then
-  echo "ERROR: the guard for Jenkins in $AGENT_TOOLS is missing or does not block"
-  printf '# Daily CI report — %s\n\n## Summary\n- Needs human review: 1\n\n## Needs human review\n### the agent did not run\nThe guard in %s is missing or does not block. See agents/README.md in arcana-devops.\n' \
-    "$REPORT_DATE" "$AGENT_TOOLS" > "$REPORT_PATH"
-  GUARDED=no   # no agent today, but the mail below still goes out
+  no_agent "The guard for Jenkins in $AGENT_TOOLS is missing or does not block. See agents/README.md in arcana-devops."
 fi
 
 # Write tokens to a sourceable env file. Claude Code's Bash tool subshells
@@ -99,7 +95,7 @@ echo "  tokens written to $AGENT_ENV"
 # runuser -u (no --login) keeps the caller's environment, so exporting is enough.
 export GH_TOKEN CLAUDE_CODE_OAUTH_TOKEN JENKINS_USER JENKINS_TOKEN SONAR_TOKEN CRS_PG_URL
 
-PROMPT_CONTENT=$(cat "$PROMPT_FILE")
+PROMPT_CONTENT=$(cat "$PROMPT_FILE" 2>/dev/null) || PROMPT_CONTENT=""
 # Drop privileges to claude-agent (claude CLI refuses --dangerously-skip-permissions as root).
 # At most 3 h: a run that waits on background work can otherwise hang into the next day
 # (2026-11-13). The missing-report guard below then writes the report and mails John.
