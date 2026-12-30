@@ -1,0 +1,13 @@
+name: agent-tools
+on:
+  pull_request:
+    paths: ['agents/**', '.github/workflows/agent-tools.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 agents/daily-ci-agent/tests/test_jenkins_stop.py
+      - run: bash -n agents/daily-ci-agent/scripts/daily-run.sh

@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit",
+        "hooks": [{ "type": "command", "command": "python3 /opt/agent/guard-jenkins.py", "timeout": 10 }]
+      }
+    ]
+  }
+}

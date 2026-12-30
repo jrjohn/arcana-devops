@@ -48,6 +48,15 @@ Each multibranch build creates a `<registry>/arcana/<app>:build-<N>` image. With
 
 - **Never** `git push --force` / `-f` / `--force-with-lease`.
 - **Never** delete branches.
+- **A build that is "building" without a queue item and without an executor is normally WAITING, not dead.**
+  Heavy builds share the lock `ci-heavy-build` and run one at a time; while they wait they hold no executor and
+  are in no queue, sometimes for a day or longer. Stopping one sends it to the end of the line (you did this to `main` on
+  2026-12-29 and 12-30, so `main` was not tested for days). Your older notes call these builds "zombies": that is wrong.
+- **Stop a build only with `jenkins-stop <job>/<branch> <number>`.** It refuses builds of `main`, builds that wait
+  for a lock or an executor, and builds whose log was still growing. When it prints `REFUSED`, leave the build alone
+  and do not look for another way. The first call for a silent build only remembers it; the next run can stop it.
+- **Never restart Jenkins, and recommend a restart only with evidence**: quote the log lines or the thread dump that show the
+  controller itself is broken. Many waiting builds are a long line, not evidence.
 - **Never** commit secrets, `.env`, tokens, keys.
 - **Single commit ≤ 500 lines diff.** Check `git diff --cached --stat` before commit.
 - **Every change goes through a PR into `main`** (John, 2026-12-06: main is protected by a ruleset — PR required, CI check required, no bypass; a direct `git push origin main` is rejected). Short-lived branches `fix/…`, `deps/…`, `docs/…` only; no `develop`.
