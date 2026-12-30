@@ -16,7 +16,7 @@ def load(name, file):
 
 
 js, guard = load("jenkins_stop", "jenkins-stop"), load("guard", "guard-jenkins.py")
-LOG754 = open(os.path.join(HERE, "springboot-main-754.log")).read()   # the real log, up to the moment it was stopped
+LOG754 = open(os.path.join(HERE, "springboot-main-754.txt")).read()   # the real log, up to the moment it was stopped
 DEAD = ("[Pipeline] lock\nTrying to acquire lock on [Resource: ci-heavy-build]\nLock acquired on [Resource: ci-heavy-build]\n"
         "Still waiting to schedule task\nRunning on Jenkins in /w\n+ cargo test\nResuming build after Jenkins restart\n")
 ME, H = "job/springboot-app-pipeline-mb/job/PR-613/10/", 3600

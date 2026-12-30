@@ -1,0 +1,14 @@
+Branch indexing
+Connecting to https://api.github.com using jrjohn/****** (GitHub PAT for SCM polling)
+Obtained Jenkinsfile from a7beeb45265e46757bdfc2dab1dbcaa28e84ce3d
+[Pipeline] Start of Pipeline
+[Pipeline] withEnv
+[Pipeline] {
+[Pipeline] lock
+Trying to acquire lock on [Resource: ci-heavy-build]
+The resource [ci-heavy-build] is locked by build rust-app-pipeline-mb » main #811 #811 since 2026-12-28T10:32:50+0800.
+[Resource: ci-heavy-build] is not free, waiting for execution ...
+[Required resources: [ci-heavy-build]] added into queue at position 24 since 2026-12-28T10:37:33+0800
+Pausing (Preparing for shutdown)
+Resuming build at Mon Dec 28 12:34:34 CST 2026 after Jenkins restart
+Ready to run at Mon Dec 28 12:34:34 CST 2026
