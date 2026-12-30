@@ -114,7 +114,8 @@ class StartCheck(unittest.TestCase):
     """daily-run.sh starts the agent only when the guard is there and really blocks."""
     def guarded(self, change):
         run = open(os.path.join(S, "daily-run.sh")).read()
-        block = re.search(r"^AGENT_TOOLS=.*?^fi$", run, re.M | re.S).group(0)
+        block = run[run.index("GUARDED=yes"):run.index("[ -x \"$CLAUDE_BIN\" ]")]
+        block += re.search(r"^AGENT_TOOLS=.*?^fi$", run, re.M | re.S).group(0)
         with tempfile.TemporaryDirectory() as t:
             tools = os.path.join(t, "tools")
             shutil.copytree(S, tools)
@@ -146,6 +147,30 @@ class MailAfterCrash(unittest.TestCase):
         for agent in ("(exit 1)", "(exit 124)", "true"):
             self.assertIn("MAIL need=1", self.run_tail(agent), agent)
         self.assertNotIn("MAIL", self.run_tail('echo "- Needs human review: 0" > "$REPORT_PATH"'))
+
+
+class CannotRun(unittest.TestCase):
+    """No Claude CLI, no login, no instructions: a report and a mail, and the agent is not started."""
+    def test_reasons(self):
+        run = open(os.path.join(S, "daily-run.sh")).read()
+        part = run[run.index("# When the agent cannot run"):run.index("# ── Release orchestration")]
+        part = re.sub(r"^AGENT_ENV=.*?^echo \"  tokens written.*?$", "", part, flags=re.S | re.M)
+        part = re.sub(r"timeout --kill-after=60 10800 /usr/sbin/runuser.*?\"\$PROMPT_CONTENT\"", lambda m: "echo AGENT STARTED", part, flags=re.S)
+        part = re.sub(r"python3 - \"\$NEED\".*?\nPY\n", lambda m: 'echo "MAIL need=$NEED"\n', part, flags=re.S)
+        for gone, says in ((None, None), ("cli", "CLI is missing"), ("prompt", "instructions are missing"), ("login", "not signed in")):
+            with tempfile.TemporaryDirectory() as t:
+                f = {k: os.path.join(t, k) for k in ("cli", "prompt", "login")}
+                for k, v in f.items():
+                    if k != gone:
+                        open(v, "w").close()
+                        os.chmod(v, 0o755)
+                env = dict(os.environ, AGENT_TOOLS=S, REPORT_DATE="d", REPORT_PATH=os.path.join(t, "r.md"), CLAUDE_BIN=f["cli"],
+                           PROMPT_FILE=f["prompt"], CLAUDE_LOGIN=f["login"], GH_TOKEN="", CLAUDE_CODE_OAUTH_TOKEN="")
+                r = subprocess.run(["bash", "-euo", "pipefail", "-c", part], env=env, text=True, capture_output=True)
+                self.assertEqual("AGENT STARTED" in r.stdout, gone is None, r.stdout + r.stderr)
+                self.assertIn("MAIL need=1", r.stdout, r.stderr)
+                if says:
+                    self.assertIn(says, open(env["REPORT_PATH"]).read())
 
 
 if __name__ == "__main__":
