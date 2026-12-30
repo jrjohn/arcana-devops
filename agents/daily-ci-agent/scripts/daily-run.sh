@@ -63,7 +63,8 @@ AGENT_TOOLS=${AGENT_TOOLS:-/opt/agent}
 GUARDED=yes
 probe='{"tool_name":"Bash","tool_input":{"command":"curl http://jenkins:8080/jenkins/job/a/1/stop"}}'
 rc=0; printf '%s' "$probe" | python3 "$AGENT_TOOLS/guard-jenkins.py" >/dev/null 2>&1 || rc=$?
-if [ "$rc" != 2 ] || [ ! -x "$AGENT_TOOLS/jenkins-stop" ] || ! python3 -m json.tool "$AGENT_TOOLS/agent-settings.json" >/dev/null 2>&1; then
+# python also answers 2 when the file is missing, so its presence is checked on its own.
+if [ "$rc" != 2 ] || [ ! -r "$AGENT_TOOLS/guard-jenkins.py" ] || [ ! -x "$AGENT_TOOLS/jenkins-stop" ] || ! python3 -m json.tool "$AGENT_TOOLS/agent-settings.json" >/dev/null 2>&1; then
   echo "ERROR: the guard for Jenkins in $AGENT_TOOLS is missing or does not block"
   printf '# Daily CI report — %s\n\n## Summary\n- Needs human review: 1\n\n## Needs human review\n### the agent did not run\nThe guard in %s is missing or does not block. See agents/README.md in arcana-devops.\n' \
     "$REPORT_DATE" "$AGENT_TOOLS" > "$REPORT_PATH"

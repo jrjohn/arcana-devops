@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 agents/daily-ci-agent/tests/test_jenkins_stop.py"""
-import importlib.util, json, os, subprocess, sys, unittest
+import importlib.util, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from importlib.machinery import SourceFileLoader
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -108,6 +108,27 @@ class Guard(unittest.TestCase):
         self.assertEqual(run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "curl $J/job/a/1/stop"}})), 2)
         self.assertEqual(run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}})), 0)
         self.assertEqual(run("not json"), 2)
+
+
+class StartCheck(unittest.TestCase):
+    """daily-run.sh starts the agent only when the guard is there and really blocks."""
+    def guarded(self, change):
+        run = open(os.path.join(S, "daily-run.sh")).read()
+        block = re.search(r"^AGENT_TOOLS=.*?^fi$", run, re.M | re.S).group(0)
+        with tempfile.TemporaryDirectory() as t:
+            tools = os.path.join(t, "tools")
+            shutil.copytree(S, tools)
+            change(tools)
+            env = dict(os.environ, AGENT_TOOLS=tools, REPORT_DATE="d", REPORT_PATH=os.path.join(t, "r.md"))
+            out = subprocess.run(["bash", "-euo", "pipefail", "-c", block + '\necho "guarded=$GUARDED"'], env=env, text=True, capture_output=True)
+            report = open(env["REPORT_PATH"]).read() if os.path.exists(env["REPORT_PATH"]) else ""
+        return "guarded=yes" in out.stdout, "Needs human review: 1" in report
+
+    def test_start_check(self):
+        self.assertEqual(self.guarded(lambda d: None), (True, False))
+        for f in ("guard-jenkins.py", "jenkins-stop", "agent-settings.json"):
+            self.assertEqual(self.guarded(lambda d: os.remove(os.path.join(d, f))), (False, True), f)
+        self.assertEqual(self.guarded(lambda d: open(os.path.join(d, "guard-jenkins.py"), "w").close()), (False, True))
 
 
 if __name__ == "__main__":
