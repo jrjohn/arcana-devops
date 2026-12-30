@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.8](https://github.com/jrjohn/arcana-devops/compare/v1.11.7...v1.11.8) (2026-12-30)
+
+
+### Bug Fixes
+
+* **daily-agent:** never stop builds that only wait for a lock ([#173](https://github.com/jrjohn/arcana-devops/issues/173)) ([9d6393a](https://github.com/jrjohn/arcana-devops/commit/9d6393a071a71ff5736833ed311858d929bb6cf2))
+
 ## [1.11.7](https://github.com/jrjohn/arcana-devops/compare/v1.11.6...v1.11.7) (2026-12-28)
 
 
