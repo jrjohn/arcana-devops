@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.10](https://github.com/jrjohn/arcana-devops/compare/v1.11.9...v1.11.10) (2026-12-30)
+
+
+### Bug Fixes
+
+* **daily-agent:** report and mail when Claude is missing or not signed in ([#177](https://github.com/jrjohn/arcana-devops/issues/177)) ([626e8c6](https://github.com/jrjohn/arcana-devops/commit/626e8c6814c38bf97d8fe6658aa3efe8c49f2b6a))
+
 ## [1.11.9](https://github.com/jrjohn/arcana-devops/compare/v1.11.8...v1.11.9) (2026-12-30)
 
 
