@@ -131,5 +131,22 @@ class StartCheck(unittest.TestCase):
         self.assertEqual(self.guarded(lambda d: open(os.path.join(d, "guard-jenkins.py"), "w").close()), (False, True))
 
 
+class MailAfterCrash(unittest.TestCase):
+    """An agent that crashes or runs out of time still leaves a report, and the mail part is reached."""
+    def run_tail(self, agent):
+        run = open(os.path.join(S, "daily-run.sh")).read()
+        part = run[run.index("PROMPT_CONTENT="):run.index("# ── Release orchestration")]
+        part = re.sub(r"timeout --kill-after=60 10800 /usr/sbin/runuser.*?\"\$PROMPT_CONTENT\"", lambda m: agent, part, flags=re.S)
+        part = re.sub(r"python3 - \"\$NEED\".*?\nPY\n", lambda m: 'echo "MAIL need=$NEED"\n', part, flags=re.S)
+        with tempfile.TemporaryDirectory() as t:
+            env = dict(os.environ, GUARDED="yes", REPORT_DATE="d", REPORT_PATH=os.path.join(t, "r.md"), PROMPT_FILE="/dev/null")
+            return subprocess.run(["bash", "-euo", "pipefail", "-c", part], env=env, text=True, capture_output=True).stdout
+
+    def test_mail(self):
+        for agent in ("(exit 1)", "(exit 124)", "true"):
+            self.assertIn("MAIL need=1", self.run_tail(agent), agent)
+        self.assertNotIn("MAIL", self.run_tail('echo "- Needs human review: 0" > "$REPORT_PATH"'))
+
+
 if __name__ == "__main__":
     unittest.main()
