@@ -57,6 +57,19 @@ fi
 
 export REPORT_PATH REPORT_DATE
 
+# The agent may stop a build only through jenkins-stop (it first checks whether the build just waits
+# for a lock); a hook blocks the direct way. Without this guard the agent does not run.
+AGENT_TOOLS=${AGENT_TOOLS:-/opt/agent}
+GUARDED=yes
+probe='{"tool_name":"Bash","tool_input":{"command":"curl http://jenkins:8080/jenkins/job/a/1/stop"}}'
+rc=0; printf '%s' "$probe" | python3 "$AGENT_TOOLS/guard-jenkins.py" >/dev/null 2>&1 || rc=$?
+if [ "$rc" != 2 ] || [ ! -x "$AGENT_TOOLS/jenkins-stop" ] || ! python3 -m json.tool "$AGENT_TOOLS/agent-settings.json" >/dev/null 2>&1; then
+  echo "ERROR: the guard for Jenkins in $AGENT_TOOLS is missing or does not block"
+  printf '# Daily CI report — %s\n\n## Summary\n- Needs human review: 1\n\n## Needs human review\n### the agent did not run\nThe guard in %s is missing or does not block. See agents/README.md in arcana-devops.\n' \
+    "$REPORT_DATE" "$AGENT_TOOLS" > "$REPORT_PATH"
+  GUARDED=no   # no agent today, but the mail below still goes out
+fi
+
 # Write tokens to a sourceable env file. Claude Code's Bash tool subshells
 # don't always inherit parent process env reliably; the agent's prompt
 # instructs it to `source /tmp/agent.env` at the start of each Bash call.
@@ -89,13 +102,13 @@ PROMPT_CONTENT=$(cat "$PROMPT_FILE")
 # Drop privileges to claude-agent (claude CLI refuses --dangerously-skip-permissions as root).
 # At most 3 h: a run that waits on background work can otherwise hang into the next day
 # (2026-11-13). The missing-report guard below then writes the report and mails John.
-timeout --kill-after=60 10800 /usr/sbin/runuser -u claude-agent -- env \
+[ "$GUARDED" = no ] || timeout --kill-after=60 10800 /usr/sbin/runuser -u claude-agent -- env \
     HOME=/root \
-    PATH=/root/.cargo/bin:/root/bin:/usr/local/bin:/usr/bin:/bin \
+    PATH=/opt/agent:/root/.cargo/bin:/root/bin:/usr/local/bin:/usr/bin:/bin \
     REPORT_PATH="$REPORT_PATH" \
     REPORT_DATE="$REPORT_DATE" \
     OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}" \
-  "$CLAUDE_BIN" --print --dangerously-skip-permissions "$PROMPT_CONTENT"
+  "$CLAUDE_BIN" --print --dangerously-skip-permissions --settings "$AGENT_TOOLS/agent-settings.json" "$PROMPT_CONTENT"
 
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') daily-run done (report: $REPORT_PATH) ==="
 

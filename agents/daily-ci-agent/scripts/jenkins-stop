@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""jenkins-stop: the only way the daily agent may stop a Jenkins build.
+
+    jenkins-stop <job>/<branch or PR> <build number>      e.g. jenkins-stop rust-app-pipeline-mb/PR-374 6
+
+It stops the build only when ALL of this is proven; when something cannot be read, it does not stop:
+  1. the build is not on a main, master or release branch (those only go into the report);
+  2. the list of builds that wait for a lock was read completely and the build is not in it;
+  3. the last lock that its log asks for was acquired, and it is not waiting for an executor;
+  4. its log has not grown for HOURS hours. Jenkins does not tell when a log grew, so the size is
+     remembered at the first call and compared in a later run.
+
+Why: on 2026-12-29 and 12-30 this agent took builds that waited for the lock `ci-heavy-build` for dead
+ones ("building, but no queue item and no executor") and stopped them. A build that waits for a lock
+always looks like that. The builds of main went back to the end of the line each day.
+
+Exit code: 0 stopped, 3 refused, 2 wrong call. JENKINS_USER and JENKINS_TOKEN come from the environment.
+"""
+import base64, json, os, re, sys, time, urllib.parse, urllib.request
+
+HOURS = 6
+STATE = os.environ.get("JENKINS_STOP_STATE", "/root/.claude/jenkins-stop-seen.json")
+BASE = "http://jenkins:8080/jenkins"
+PROTECTED = re.compile(r"^(main|master|release.*)$", re.I)
+
+
+def log_waits(log):
+    """The reason why the log shows a waiting build, else None. Every request for a lock must be followed by its answer."""
+    asked = len(re.findall(r"^(?:\[[^\]]*\] )?Trying to acquire lock on ", log, re.M))
+    got = len(re.findall(r"^(?:\[[^\]]*\] )?Lock acquired on ", log, re.M))
+    if asked > got:
+        return "its log asks for a lock and has not got it"
+    # The last word about executors counts: "Running on" ends the wait.
+    wait, run = log.rfind("Still waiting to schedule task"), log.rfind("Running on ")
+    return "it waits for an executor" if wait > run else None
+
+
+def decide(branch, building, log, waiting, me, seen, now):
+    """(may stop, reason). waiting: urls of the builds that wait for a lock, or None when not readable."""
+    if PROTECTED.match(urllib.parse.unquote(branch)):
+        return False, "builds of main and release branches are never stopped; write it into the report"
+    if not building:
+        return False, "it is not running"
+    if waiting is None:
+        return False, "the list of builds that wait for a lock could not be read completely"
+    if me in waiting:
+        return False, "it waits for a lock, that is normal"
+    if not log:
+        return False, "its log could not be read"
+    why = log_waits(log)
+    if why:
+        return False, why
+    if not seen or seen["size"] != len(log):
+        return False, "first look at this log size; ask again in a later run"
+    idle = (now - seen["at"]) / 3600
+    if idle < HOURS:
+        return False, "its log has been silent for %.1f h, less than %d h" % (idle, HOURS)
+    return True, "silent for %.1f h, not waiting for a lock or an executor" % idle
+
+
+def call(path, data=None):
+    key = base64.b64encode(("%s:%s" % (os.environ["JENKINS_USER"], os.environ["JENKINS_TOKEN"])).encode()).decode()
+    head = {"Authorization": "Basic " + key, "Content-Type": "application/json"}
+    with urllib.request.urlopen(urllib.request.Request(BASE + path, data=data, headers=head), timeout=30) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def waiting_builds(fetch=call):
+    """The urls of all builds that wait for a lock; None unless the list is complete."""
+    try:
+        urls, page = [], 1
+        while True:
+            d = json.loads(fetch("/lockable-resources/getQueuePage", json.dumps({"page": page, "size": 25}).encode()))
+            urls += [i["requestedByUrl"] for i in d["items"]]
+            if page >= d["pages"] or page >= 40:
+                break
+            page += 1
+        # A page that Jenkins repeats or cuts must not look like a complete list.
+        return set(urls) if len(set(urls)) == d["total"] else None
+    except Exception:
+        return None
+
+
+def load():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def main(argv):
+    if len(argv) != 2 or not re.fullmatch(r"[\w.-]+/[\w.%-]+", argv[0]) or not argv[1].isdigit():
+        print(__doc__)
+        return 2
+    job, branch = argv[0].split("/")
+    me = "job/%s/job/%s/%s/" % (job, branch, argv[1])
+    try:
+        building = json.loads(call("/%sapi/json?tree=building" % me))["building"]
+        log = call("/%sconsoleText" % me)
+    except Exception as e:
+        print("REFUSED %s: Jenkins did not answer (%s)" % (me, type(e).__name__))
+        return 3
+    state, now = load(), time.time()
+    ok, why = decide(branch, building, log, waiting_builds(), me, state.get(me), now)
+    if not state.get(me) or state[me]["size"] != len(log):
+        state = {k: v for k, v in state.items() if now - v["at"] < 14 * 86400}
+        state[me] = {"size": len(log), "at": now}
+        with open(STATE + ".new", "w") as f:
+            json.dump(state, f)
+        os.replace(STATE + ".new", STATE)
+    if not ok:
+        print("REFUSED %s: %s" % (me, why))
+        return 3
+    call("/%sstop" % me, b"")
+    print("STOPPED %s: %s" % (me, why))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
