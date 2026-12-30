@@ -109,7 +109,8 @@ PROMPT_CONTENT=$(cat "$PROMPT_FILE")
     REPORT_PATH="$REPORT_PATH" \
     REPORT_DATE="$REPORT_DATE" \
     OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}" \
-  "$CLAUDE_BIN" --print --dangerously-skip-permissions --settings "$AGENT_TOOLS/agent-settings.json" "$PROMPT_CONTENT"
+  "$CLAUDE_BIN" --print --dangerously-skip-permissions --settings "$AGENT_TOOLS/agent-settings.json" "$PROMPT_CONTENT" \
+  || echo "  [guard] the agent ended with code $?"   # set -e would stop here: no placeholder report, no mail
 
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') daily-run done (report: $REPORT_PATH) ==="
 
@@ -136,9 +137,9 @@ fi
 # review, so we don't spam (most days N=0 → no send). Key in the bind-mounted
 # claude-home so it survives without recreating this container (which would drop
 # the runtime crs-build cron). Added 2026-05-28.
-ALERT_KEY=$(cat /root/.claude/.sendgrid-key 2>/dev/null)
-NEED=$(grep -iE "needs human review" "$REPORT_PATH" 2>/dev/null | grep -oE "[0-9]+" | head -1)
-if [ -n "$ALERT_KEY" ] && [ -n "$NEED" ] && [ "$NEED" -gt 0 ] 2>/dev/null; then
+ALERT_KEY=$(cat /root/.claude/.sendgrid-key 2>/dev/null) || ALERT_KEY=""   # only the fallback; Gmail goes first
+NEED=$(grep -iE "needs human review" "$REPORT_PATH" 2>/dev/null | grep -oE "[0-9]+" | head -1) || NEED=""
+if [ -n "$NEED" ] && [ "$NEED" -gt 0 ] 2>/dev/null; then
     SENDGRID_KEY="$ALERT_KEY" python3 - "$NEED" "$REPORT_DATE" "$REPORT_PATH" <<'PY'
 import os, sys, json, urllib.request
 need, date, path = sys.argv[1], sys.argv[2], sys.argv[3]
