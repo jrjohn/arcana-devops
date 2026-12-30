@@ -17,4 +17,17 @@ scp agents/daily-ci-agent/prompts/daily.md bluesea:/tmp/daily.md && \
   ssh bluesea 'sudo cp -p /data/projects/daily-ci-agent/prompts/daily.md{,.bak-$(date +%m%d%H%M)} && sudo install -m 644 /tmp/daily.md /data/projects/daily-ci-agent/prompts/daily.md'
 ```
 
+**After every recreation of the `daily-ci-agent` container** (first seen on 2026-12-30):
+
+1. `/var/log/daily-run.log` starts empty, because it is not on a volume. Save it before and put it back after;
+   `ci-watchdog.sh` reads the time of the last good run from it.
+   ```bash
+   docker exec daily-ci-agent cat /var/log/daily-run.log > /tmp/daily-run.log          # before
+   docker exec -i daily-ci-agent sh -c 'cat >> /var/log/daily-run.log' < /tmp/daily-run.log   # after
+   ```
+2. `pgsearchd` (search in old conversations) does not start with the container: the entrypoint does not find `crs` in its
+   `PATH`. `ci-watchdog.sh` starts it within 15 minutes; check with `docker exec daily-ci-agent pgrep -af "crs pgsearchd"`.
+3. The schedule is part of the image. Check that it is there and that cron runs:
+   `docker exec daily-ci-agent sh -c 'grep daily-run /etc/cron.d/daily-ci-agent; pgrep -a cron'`.
+
 No secrets belong in these files: tokens are read from environment variables at run time.
