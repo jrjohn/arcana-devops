@@ -25,7 +25,7 @@ CREATE INDEX IF NOT EXISTS safe_qube_finding_day ON safe_qube_finding (day);";
 fn split_name(file: &str) -> Option<(&str, &str)> {
     let stem = file.strip_suffix(".json")?;
     let (kind, name) = stem.split_once('-')?;
-    matches!(kind, "source" | "image" | "history").then_some((kind, name))
+    matches!(kind, "source" | "image" | "history" | "dast").then_some((kind, name))
 }
 
 fn int(v: &Value, k: &str) -> i32 {
@@ -142,6 +142,10 @@ mod tests {
         assert_eq!(
             split_name("source-arcana-cloud-rust.json"),
             Some(("source", "arcana-cloud-rust"))
+        );
+        assert_eq!(
+            split_name("dast-arcana-cloud-rust.json"),
+            Some(("dast", "arcana-cloud-rust"))
         );
         assert_eq!(
             split_name("history-arcana-ios.json"),
