@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/jrjohn/arcana-devops/compare/v1.11.10...v1.12.0) (2026-12-31)
+
+
+### Features
+
+* **ci-health:** name pull requests that wait more than 6 hours; a report about a failed agent run is red ([#186](https://github.com/jrjohn/arcana-devops/issues/186)) ([84bb6eb](https://github.com/jrjohn/arcana-devops/commit/84bb6eb96f19a01f275df4e2e77975ad2c4921ed))
+
 ## [1.11.10](https://github.com/jrjohn/arcana-devops/compare/v1.11.9...v1.11.10) (2026-12-30)
 
 
