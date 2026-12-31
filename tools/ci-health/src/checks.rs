@@ -10,6 +10,9 @@ use serde_json::Value;
 use crate::{Item, Res, Status};
 
 const DAY_MS: f64 = 86_400_000.0;
+const HOUR_MS: f64 = 3_600_000.0;
+/// Headings that agents/daily-ci-agent/scripts/daily-run.sh writes when there was no real run.
+const AGENT_FAILED: [&str; 2] = ["### the agent did not run", "produced no report"];
 
 fn env(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_string())
@@ -99,6 +102,84 @@ pub fn daily_report_missing(still_running: bool) -> Status {
     }
 }
 
+/// Hours a pull request may wait for its result before the report names it, and before it mails.
+/// Mains go first in the shared build queue since 2026-12-31: this shows whether PRs starve.
+const PR_WAIT_WARN_H: f64 = 6.0;
+const PR_WAIT_BAD_H: f64 = 48.0;
+
+/// The longest wait of a pull request build that has no result yet.
+pub fn pr_wait(hours: f64) -> Status {
+    if hours > PR_WAIT_BAD_H {
+        Status::Bad
+    } else if hours > PR_WAIT_WARN_H {
+        Status::Warn
+    } else {
+        Status::Ok
+    }
+}
+
+/// Pull requests ("seed #77") with the hours that a build took.
+type Waits = Vec<(String, f64)>;
+
+/// Pull request builds that took more than 6 hours from start to result, waiting for the shared
+/// lock included: (without a result yet, finished in the last 24 hours), longest first.
+/// Builds that a newer one replaced (`NOT_BUILT`, `ABORTED`) are left out.
+pub fn slow_prs(jobs: &Value, now: f64) -> (Waits, Waits) {
+    let (mut open, mut done) = (Waits::new(), Waits::new());
+    for job in jobs["jobs"].as_array().into_iter().flatten() {
+        let repo = job["name"].as_str().unwrap_or("?");
+        let repo = repo.split("-app-").next().unwrap_or(repo);
+        for branch in job["jobs"].as_array().into_iter().flatten() {
+            let Some(pr) = branch["name"].as_str().and_then(|n| n.strip_prefix("PR-")) else {
+                continue;
+            };
+            for b in branch["builds"].as_array().into_iter().flatten() {
+                let Some(start) = b["timestamp"].as_f64() else {
+                    continue;
+                };
+                let building = b["building"] == Value::Bool(true);
+                let end = if building {
+                    now
+                } else {
+                    start + b["duration"].as_f64().unwrap_or(0.0)
+                };
+                let hours = (end - start) / HOUR_MS;
+                if hours <= PR_WAIT_WARN_H {
+                    continue;
+                }
+                let entry = (format!("{repo} #{pr}"), hours);
+                if building {
+                    open.push(entry);
+                } else if end > now - DAY_MS
+                    && !matches!(b["result"].as_str(), None | Some("NOT_BUILT" | "ABORTED"))
+                {
+                    done.push(entry);
+                }
+            }
+        }
+    }
+    open.sort_by(|a, b| b.1.total_cmp(&a.1));
+    done.sort_by(|a, b| b.1.total_cmp(&a.1));
+    (open, done)
+}
+
+fn list_waits(waits: &[(String, f64)]) -> String {
+    waits
+        .iter()
+        .map(|(name, h)| format!("{name} {h:.0}h"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Written by daily-run.sh in place of a report when the agent did not do its work.
+pub fn daily_report(text: &str) -> Status {
+    if AGENT_FAILED.iter().any(|m| text.contains(m)) {
+        Status::Bad
+    } else {
+        Status::Ok
+    }
+}
+
 /// Age in days of something that should happen daily: > 1 bad.
 pub fn freshness(age_days: i32) -> Status {
     if age_days > 1 {
@@ -168,6 +249,26 @@ fn jenkins(items: &mut Vec<Item>) -> Res<()> {
         Status::Ok,
         pct,
         format!("{ok_all}/{total_all}"),
+    ));
+
+    let recent = get(
+        "/api/json?tree=jobs[name,jobs[name,builds[building,result,timestamp,duration]{0,8}]]",
+    )?;
+    let (open, done) = slow_prs(&recent, now_ms());
+    #[allow(clippy::cast_precision_loss)]
+    let count = open.len() as f64;
+    items.push(Item::new(
+        "jenkins",
+        "PR 等超過 6 小時",
+        pr_wait(open.first().map_or(0.0, |w| w.1)),
+        Some(count),
+        format!(
+            "還沒考完 {}: {}; 24 小時內考完但花超過 6 小時 {}: {}",
+            open.len(),
+            list_waits(&open),
+            done.len(),
+            list_waits(&done)
+        ),
     ));
 
     let nodes = get("/computer/api/json?tree=computer[displayName,offline]")?;
@@ -438,17 +539,17 @@ fn reports(items: &mut Vec<Item>, today: &str) {
     let data = env("HOST_DATA", "/host-data");
     let path = format!("{data}/ci-reports/{today}.md");
     if let Ok(text) = std::fs::read_to_string(&path) {
-        let field = |k: &str| {
+        let field = |start: &str, end: &str| {
             text.lines()
-                .find(|l| l.contains(k))
+                .find(|l| l.contains(start) && l.contains(end))
                 .map(|l| l.split(':').nth(1).unwrap_or("").trim().to_string())
         };
-        let red = field("Red pipelines start of day").unwrap_or_default();
-        let review = field("Needs human review").unwrap_or_default();
+        let red = field("Red pipelines", "start of day").unwrap_or_default();
+        let review = field("Needs human review", "").unwrap_or_default();
         items.push(Item::new(
             "daily-agent",
             "今天的巡檢報告",
-            Status::Ok,
+            daily_report(&text),
             None,
             format!(
                 "開工紅燈 {}; 待人處理 {}",
@@ -660,6 +761,47 @@ mod tests {
         assert_eq!(size_bytes("651kB (virtual 72.1MB)"), 651_000);
         assert_eq!(daily_report_missing(true), Status::Warn);
         assert_eq!(daily_report_missing(false), Status::Bad);
+    }
+
+    #[test]
+    fn slow_pull_requests_are_named() {
+        let now = 1_000.0 * HOUR_MS;
+        let b = |building: bool, result: Value, age: f64, took: f64| {
+            serde_json::json!({"building": building, "result": result,
+                "timestamp": now - age * HOUR_MS, "duration": took * HOUR_MS})
+        };
+        let jobs = serde_json::json!({"jobs": [
+            {"name": "devops-deploy-pipeline"},
+            {"name": "seed-app-pipeline-mb", "jobs": [
+                {"name": "main", "builds": [b(true, Value::Null, 30.0, 0.0)]},
+                {"name": "PR-1", "builds": [b(true, Value::Null, 7.0, 0.0), b(false, "NOT_BUILT".into(), 20.0, 13.0)]},
+                {"name": "PR-2", "builds": [b(true, Value::Null, 6.0, 0.0)]},
+                {"name": "PR-3", "builds": [b(false, "SUCCESS".into(), 20.0, 9.0), b(false, "SUCCESS".into(), 60.0, 9.0)]},
+                {"name": "PR-4", "builds": [b(false, "FAILURE".into(), 5.0, 4.0)]},
+            ]},
+            {"name": "rust-app-pipeline-mb", "jobs": [
+                {"name": "PR-9", "builds": [b(true, Value::Null, 50.0, 0.0)]},
+            ]},
+        ]});
+        let (open, done) = slow_prs(&jobs, now);
+        assert_eq!(list_waits(&open), "rust #9 50h, seed #1 7h");
+        assert_eq!(list_waits(&done), "seed #3 9h");
+        assert_eq!(slow_prs(&serde_json::json!({}), now), (vec![], vec![]));
+        assert_eq!(pr_wait(0.0), Status::Ok);
+        assert_eq!(pr_wait(6.0), Status::Ok);
+        assert_eq!(pr_wait(6.1), Status::Warn);
+        assert_eq!(pr_wait(48.1), Status::Bad);
+    }
+
+    #[test]
+    fn a_report_about_a_failed_run_is_bad() {
+        // The headings must be the ones that the script writes
+        let script = include_str!("../../../agents/daily-ci-agent/scripts/daily-run.sh");
+        for marker in AGENT_FAILED {
+            assert!(script.contains(marker), "{marker}");
+            assert_eq!(daily_report(&format!("# Report\n{marker}\n")), Status::Bad);
+        }
+        assert_eq!(daily_report("# Report\n- Fixed today: 0\n"), Status::Ok);
     }
 
     #[test]
