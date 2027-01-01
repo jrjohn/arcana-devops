@@ -1,6 +1,7 @@
 //! The individual checks. A check that cannot run reports `bad` ("無法檢查"), never `ok`:
 //! a health check that silently skips a part is worse than none.
 
+use std::collections::BTreeMap;
 use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -284,6 +285,123 @@ fn jenkins(items: &mut Vec<Item>) -> Res<()> {
         ));
     }
     Ok(())
+}
+
+/// Results that make a main branch red, for commit statuses and for workflow runs. The merge step
+/// of the pipeline uses the same list: a main that is red here also stops every merge there.
+const RED_LAMPS: [&str; 7] = [
+    "FAILURE",
+    "ERROR",
+    "CANCELLED",
+    "TIMED_OUT",
+    "ACTION_REQUIRED",
+    "STARTUP_FAILURE",
+    "STALE",
+];
+
+/// The red lamps of one commit: every commit status, and the newest run of each workflow.
+///
+/// # Errors
+///
+/// When the answer has no runs list, or GitHub has more runs than it returned.
+pub fn red_lamps(target: &Value, runs: &Value) -> Res<Vec<String>> {
+    let list = runs["workflow_runs"]
+        .as_array()
+        .ok_or("the answer has no workflow_runs")?;
+    if runs["total_count"].as_u64() != Some(list.len() as u64) {
+        return Err(format!("only {} of {} runs", list.len(), runs["total_count"]).into());
+    }
+    let mut newest: BTreeMap<u64, &Value> = BTreeMap::new();
+    for run in list {
+        let id = run["workflow_id"]
+            .as_u64()
+            .ok_or("a run without workflow_id")?;
+        let number = |r: &Value| r["run_number"].as_u64().unwrap_or(0);
+        if newest.get(&id).is_none_or(|old| number(run) > number(old)) {
+            newest.insert(id, run);
+        }
+    }
+    let statuses = target["status"]["contexts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| (&c["context"], &c["state"]));
+    let runs = newest.values().map(|r| (&r["name"], &r["conclusion"]));
+    Ok(statuses
+        .chain(runs)
+        .filter_map(|(name, result)| {
+            let result = result.as_str()?.to_uppercase();
+            RED_LAMPS
+                .contains(&result.as_str())
+                .then(|| format!("{} {}", name.as_str().unwrap_or("?"), result.to_lowercase()))
+        })
+        .collect())
+}
+
+/// Every main branch on GitHub, not only its Jenkins job. 2027-01-01: a packaging job was
+/// cancelled, the workflow was red and no pull request could merge, while Jenkins was blue.
+///
+/// Reads through the container that merges, so both see the same lamps and no new token is needed.
+fn github_mains() -> Res<(usize, Vec<String>)> {
+    const QUERY: &str = "query=query($endCursor:String){viewer{repositories(first:100,after:$endCursor,\
+        ownerAffiliations:OWNER,isArchived:false,isFork:false){pageInfo{hasNextPage endCursor} \
+        nodes{nameWithOwner defaultBranchRef{target{... on Commit{oid status{contexts{context state}}}}}}}}}";
+    let container = env("GITHUB_CONTAINER", "agent-task-node");
+    let prefix = env("GITHUB_REPO_PREFIX", "arcana-");
+    let gh = |args: &[&str]| -> Res<Value> {
+        let all = [&["exec", &container, "timeout", "60", "gh", "api"], args].concat();
+        Ok(serde_json::from_str(&sh("docker", &all)?)?)
+    };
+    let pages = gh(&["graphql", "--paginate", "--slurp", "-f", QUERY])?;
+    let (mut seen, mut red) = (0usize, Vec::new());
+    for repo in pages
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["data"]["viewer"]["repositories"]["nodes"].as_array())
+        .flatten()
+    {
+        let full = repo["nameWithOwner"].as_str().unwrap_or("");
+        let name = full.split('/').nth(1).unwrap_or("");
+        let target = &repo["defaultBranchRef"]["target"];
+        let (true, Some(sha)) = (name.starts_with(&prefix), target["oid"].as_str()) else {
+            continue;
+        };
+        seen += 1;
+        let path = format!("repos/{full}/actions/runs?head_sha={sha}&per_page=100");
+        match gh(&[&path]).and_then(|runs| red_lamps(target, &runs)) {
+            Ok(lamps) if lamps.is_empty() => {}
+            Ok(lamps) => red.push(format!("{name}: {}", lamps.join("、"))),
+            Err(e) => red.push(format!("{name}: 無法檢查 {e}")),
+        }
+    }
+    if seen == 0 {
+        return Err("GitHub 沒有回任何專案".into());
+    }
+    Ok((seen, red))
+}
+
+fn github(items: &mut Vec<Item>) {
+    let name = "主線的 GitHub 燈";
+    items.push(match github_mains() {
+        #[allow(clippy::cast_precision_loss)]
+        Ok((seen, red)) => Item::new(
+            "github",
+            name,
+            if red.is_empty() {
+                Status::Ok
+            } else {
+                Status::Bad
+            },
+            Some(red.len() as f64),
+            if red.is_empty() {
+                format!("{seen} 個專案都沒有紅燈")
+            } else {
+                format!("{seen} 個專案裡 {} 個有問題: {}", red.len(), red.join("; "))
+            },
+        ),
+        Err(e) => Item::new("github", name, Status::Bad, None, format!("無法檢查: {e}")),
+    });
 }
 
 fn containers(items: &mut Vec<Item>) {
@@ -711,6 +829,7 @@ pub fn all(db: &mut Client) -> Vec<Item> {
             format!("無法檢查: {e}"),
         ));
     }
+    github(&mut items);
     workspaces(&mut items);
     containers(&mut items);
     claude(&mut items);
@@ -791,6 +910,68 @@ mod tests {
         assert_eq!(pr_wait(6.0), Status::Ok);
         assert_eq!(pr_wait(6.1), Status::Warn);
         assert_eq!(pr_wait(48.1), Status::Bad);
+    }
+
+    #[test]
+    fn a_red_workflow_on_main_is_found() {
+        const NONE: [&str; 0] = [];
+        let target = |state: &str| serde_json::json!({"status": {"contexts": [{"context": "jenkins", "state": state}]}});
+        let run = |id: u64, number: u64, conclusion: Value| serde_json::json!({"workflow_id": id, "run_number": number, "name": format!("w{id}"), "conclusion": conclusion});
+        let runs = |list: Vec<Value>| serde_json::json!({"total_count": list.len(), "workflow_runs": list});
+        let red = |state: &str, list: Vec<Value>| red_lamps(&target(state), &runs(list)).unwrap();
+
+        // The case of 2027-01-01: Jenkins green, one workflow red
+        assert_eq!(
+            red("SUCCESS", vec![run(1, 5, "failure".into())]),
+            ["w1 failure"]
+        );
+        for bad in [
+            "cancelled",
+            "timed_out",
+            "action_required",
+            "startup_failure",
+            "stale",
+        ] {
+            assert_eq!(
+                red("SUCCESS", vec![run(1, 1, bad.into())]).len(),
+                1,
+                "{bad}"
+            );
+        }
+        assert_eq!(red("FAILURE", vec![]), ["jenkins failure"]);
+        // Not red: good results, and a run without a result yet
+        for good in [
+            "success".into(),
+            "neutral".into(),
+            "skipped".into(),
+            Value::Null,
+        ] {
+            assert_eq!(red("SUCCESS", vec![run(1, 1, good)]), NONE);
+        }
+        assert_eq!(red("PENDING", vec![]), NONE);
+        // Only the newest run of a workflow counts, in any order
+        let (old, new) = (run(1, 1, "failure".into()), run(1, 2, "success".into()));
+        assert_eq!(red("SUCCESS", vec![old.clone(), new.clone()]), NONE);
+        assert_eq!(red("SUCCESS", vec![new.clone(), old]), NONE);
+        assert_eq!(
+            red("SUCCESS", vec![new, run(2, 1, "failure".into())]),
+            ["w2 failure"]
+        );
+        // Incomplete answers are errors, never "no red lamp"
+        assert!(
+            red_lamps(
+                &target("SUCCESS"),
+                &serde_json::json!({"message": "Not Found"})
+            )
+            .is_err()
+        );
+        assert!(
+            red_lamps(
+                &target("SUCCESS"),
+                &serde_json::json!({"total_count": 2, "workflow_runs": []})
+            )
+            .is_err()
+        );
     }
 
     #[test]
