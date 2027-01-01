@@ -1,0 +1,20 @@
+name: ci-health
+on:
+  pull_request:
+    # daily-run.sh: a test reads it to compare the headings
+    paths: ['tools/ci-health/**', 'agents/daily-ci-agent/scripts/daily-run.sh', '.github/workflows/ci-health.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tools/ci-health
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install   # version and components from rust-toolchain.toml
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
