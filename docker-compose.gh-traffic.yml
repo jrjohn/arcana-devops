@@ -58,6 +58,9 @@ services:
       # (rslave) so a missing /data2 disk never stops this container from starting.
       DISK_WATCH: "/data=/host-data,/=/host-root,/data2=/host-root/data2"
       GMAIL_CRED: /run/gmail-smtp
+      # Comma-separated repositories whose lamps the report must see; set it in .env on the host.
+      # A token does not tell which private repositories it cannot read.
+      GITHUB_EXPECT_REPOS: "${CI_HEALTH_EXPECT_REPOS:-}"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /data:/host-data:ro

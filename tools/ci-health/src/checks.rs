@@ -122,6 +122,9 @@ pub fn pr_wait(hours: f64) -> Status {
 /// Pull requests ("seed #77") with the hours that a build took.
 type Waits = Vec<(String, f64)>;
 
+/// Repositories that the token can see, and whether each has a commit.
+type Seen = Vec<(String, bool)>;
+
 /// Pull request builds that took more than 6 hours from start to result, waiting for the shared
 /// lock included: (without a result yet, finished in the last 24 hours), longest first.
 /// Builds that a newer one replaced (`NOT_BUILT`, `ABORTED`) are left out.
@@ -338,11 +341,55 @@ pub fn red_lamps(target: &Value, runs: &Value) -> Res<Vec<String>> {
         .collect())
 }
 
+/// What the report says about the lamps. `expected` is the list of repositories from the host
+/// (`GITHUB_EXPECT_REPOS`): a token gets no hint that a private repository exists which it may not
+/// read, so without that list nobody can tell whether all were looked at.
+///
+/// `seen`: name and whether the repository has a commit.
+pub fn lamp_report(seen: &[(String, bool)], red: &[String], expected: &str) -> (Status, String) {
+    let expected: Vec<&str> = expected
+        .split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .collect();
+    let unseen: Vec<&str> = expected
+        .iter()
+        .filter(|n| !seen.iter().any(|(s, _)| s == *n))
+        .copied()
+        .collect();
+    let looked = seen.iter().filter(|(_, commit)| *commit).count();
+    let mut parts = vec![if red.is_empty() {
+        format!("看了 {looked} 個專案,都沒有紅燈")
+    } else {
+        format!(
+            "看了 {looked} 個專案,{} 個有問題: {}",
+            red.len(),
+            red.join("; ")
+        )
+    }];
+    if looked < seen.len() {
+        parts.push(format!("{} 個是空的專案", seen.len() - looked));
+    }
+    if expected.is_empty() {
+        parts.push("沒有名單可比對,不知道有沒有看不到的專案".into());
+    } else if !unseen.is_empty() {
+        parts.push(format!("看不到 {} 個: {}", unseen.len(), unseen.join("、")));
+    }
+    let status = if !red.is_empty() {
+        Status::Bad
+    } else if expected.is_empty() || !unseen.is_empty() {
+        Status::Warn
+    } else {
+        Status::Ok
+    };
+    (status, parts.join("; "))
+}
+
 /// Every main branch on GitHub, not only its Jenkins job. 2027-01-01: a packaging job was
 /// cancelled, the workflow was red and no pull request could merge, while Jenkins was blue.
 ///
 /// Reads through the container that merges, so both see the same lamps and no new token is needed.
-fn github_mains() -> Res<(usize, Vec<String>)> {
+fn github_mains() -> Res<(Seen, Vec<String>)> {
     const QUERY: &str = "query=query($endCursor:String){viewer{repositories(first:100,after:$endCursor,\
         ownerAffiliations:OWNER,isArchived:false,isFork:false){pageInfo{hasNextPage endCursor} \
         nodes{nameWithOwner defaultBranchRef{target{... on Commit{oid status{contexts{context state}}}}}}}}}";
@@ -353,7 +400,7 @@ fn github_mains() -> Res<(usize, Vec<String>)> {
         Ok(serde_json::from_str(&sh("docker", &all)?)?)
     };
     let pages = gh(&["graphql", "--paginate", "--slurp", "-f", QUERY])?;
-    let (mut seen, mut red) = (0usize, Vec::new());
+    let (mut seen, mut red) = (Vec::new(), Vec::new());
     for repo in pages
         .as_array()
         .into_iter()
@@ -364,10 +411,12 @@ fn github_mains() -> Res<(usize, Vec<String>)> {
         let full = repo["nameWithOwner"].as_str().unwrap_or("");
         let name = full.split('/').nth(1).unwrap_or("");
         let target = &repo["defaultBranchRef"]["target"];
-        let (true, Some(sha)) = (name.starts_with(&prefix), target["oid"].as_str()) else {
+        if !name.starts_with(&prefix) {
             continue;
-        };
-        seen += 1;
+        }
+        let sha = target["oid"].as_str();
+        seen.push((name.to_string(), sha.is_some()));
+        let Some(sha) = sha else { continue };
         let path = format!("repos/{full}/actions/runs?head_sha={sha}&per_page=100");
         match gh(&[&path]).and_then(|runs| red_lamps(target, &runs)) {
             Ok(lamps) if lamps.is_empty() => {}
@@ -375,7 +424,7 @@ fn github_mains() -> Res<(usize, Vec<String>)> {
             Err(e) => red.push(format!("{name}: 無法檢查 {e}")),
         }
     }
-    if seen == 0 {
+    if seen.is_empty() {
         return Err("GitHub 沒有回任何專案".into());
     }
     Ok((seen, red))
@@ -384,22 +433,11 @@ fn github_mains() -> Res<(usize, Vec<String>)> {
 fn github(items: &mut Vec<Item>) {
     let name = "主線的 GitHub 燈";
     items.push(match github_mains() {
-        #[allow(clippy::cast_precision_loss)]
-        Ok((seen, red)) => Item::new(
-            "github",
-            name,
-            if red.is_empty() {
-                Status::Ok
-            } else {
-                Status::Bad
-            },
-            Some(red.len() as f64),
-            if red.is_empty() {
-                format!("{seen} 個專案都沒有紅燈")
-            } else {
-                format!("{seen} 個專案裡 {} 個有問題: {}", red.len(), red.join("; "))
-            },
-        ),
+        Ok((seen, red)) => {
+            let (status, detail) = lamp_report(&seen, &red, &env("GITHUB_EXPECT_REPOS", ""));
+            #[allow(clippy::cast_precision_loss)]
+            Item::new("github", name, status, Some(red.len() as f64), detail)
+        }
         Err(e) => Item::new("github", name, Status::Bad, None, format!("無法檢查: {e}")),
     });
 }
@@ -971,6 +1009,26 @@ mod tests {
                 &serde_json::json!({"total_count": 2, "workflow_runs": []})
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn repositories_that_cannot_be_seen_are_named() {
+        let seen = [("a".to_string(), true), ("empty".to_string(), false)];
+        let (status, text) = lamp_report(&seen, &[], "a, empty,hidden");
+        assert_eq!(status, Status::Warn);
+        assert!(text.contains("看不到 1 個: hidden"), "{text}");
+        assert!(text.contains("看了 1 個專案"), "{text}");
+        // Everything seen
+        assert_eq!(lamp_report(&seen, &[], "a,empty").0, Status::Ok);
+        // No list: not proven, so not green
+        assert_eq!(lamp_report(&seen, &[], " ").0, Status::Warn);
+        // A red lamp stays red, and the unseen one is still named
+        let (status, text) = lamp_report(&seen, &["a: x failure".into()], "a,hidden");
+        assert_eq!(status, Status::Bad);
+        assert!(
+            text.contains("a: x failure") && text.contains("hidden"),
+            "{text}"
         );
     }
 
