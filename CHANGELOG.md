@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.0](https://github.com/jrjohn/arcana-devops/compare/v1.12.0...v1.13.0) (2027-01-01)
+
+
+### Features
+
+* **ci-health:** report red GitHub lamps of every main branch ([#188](https://github.com/jrjohn/arcana-devops/issues/188)) ([76772e2](https://github.com/jrjohn/arcana-devops/commit/76772e2459c394b4681e9a56d00fe6fda487544f))
+
 ## [1.12.0](https://github.com/jrjohn/arcana-devops/compare/v1.11.10...v1.12.0) (2026-12-31)
 
 
