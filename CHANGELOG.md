@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.0](https://github.com/jrjohn/arcana-devops/compare/v1.13.0...v1.14.0) (2027-01-01)
+
+
+### Features
+
+* **ci-health:** name the repositories the lamp check cannot see ([#190](https://github.com/jrjohn/arcana-devops/issues/190)) ([0e98f24](https://github.com/jrjohn/arcana-devops/commit/0e98f24e6d02283587552cc0fe756a18932d071f))
+
 ## [1.13.0](https://github.com/jrjohn/arcana-devops/compare/v1.12.0...v1.13.0) (2027-01-01)
 
 
