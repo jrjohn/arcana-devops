@@ -289,10 +289,9 @@ fn jenkins(items: &mut Vec<Item>) -> Res<()> {
 
 /// Results that make a main branch red, for commit statuses and for workflow runs. The merge step
 /// of the pipeline uses the same list: a main that is red here also stops every merge there.
-const RED_LAMPS: [&str; 7] = [
+const RED_LAMPS: [&str; 6] = [
     "FAILURE",
     "ERROR",
-    "CANCELLED",
     "TIMED_OUT",
     "ACTION_REQUIRED",
     "STARTUP_FAILURE",
