@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.1](https://github.com/jrjohn/arcana-devops/compare/v1.14.0...v1.14.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* stop cleaning the registry, and a scan that did not happen is red ([#195](https://github.com/jrjohn/arcana-devops/issues/195)) ([0673261](https://github.com/jrjohn/arcana-devops/commit/067326198f2c886b3c9d8d7d72e9f8c149228d19))
+
 ## [1.14.0](https://github.com/jrjohn/arcana-devops/compare/v1.13.0...v1.14.0) (2027-01-01)
 
 
