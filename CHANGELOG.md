@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.2](https://github.com/jrjohn/arcana-devops/compare/v1.15.1...v1.15.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **host:** bring ci-remediate.sh and ci-watchdog.sh up to the installed versions ([#201](https://github.com/jrjohn/arcana-devops/issues/201)) ([7d47d5a](https://github.com/jrjohn/arcana-devops/commit/7d47d5a01dd1efd8039a30d9d596d848bbac8fff))
+
 ## [1.15.1](https://github.com/jrjohn/arcana-devops/compare/v1.15.0...v1.15.1) (2027-01-02)
 
 
