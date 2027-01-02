@@ -32,6 +32,32 @@ fn sh(program: &str, args: &[&str]) -> Res<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// What `find` listed. It fails when a file vanishes while it looks, and in the workspace of a running
+/// build that is normal. Every other complaint stays an error: a folder it cannot read was not checked.
+fn found(success: bool, listed: &str, complaints: &str) -> Res<String> {
+    let mut lines = complaints
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .peekable();
+    let only_vanished =
+        lines.peek().is_some() && lines.all(|l| l.ends_with(": No such file or directory"));
+    if success || only_vanished {
+        Ok(listed.to_string())
+    } else {
+        Err(format!("find: {}", complaints.trim()).into())
+    }
+}
+
+fn find(root: &str, args: &[&str]) -> Res<String> {
+    std::fs::read_dir(root)?; // a missing root would look like a vanished file
+    let out = Command::new("find").arg(root).args(args).output()?;
+    found(
+        out.status.success(),
+        &String::from_utf8_lossy(&out.stdout),
+        &String::from_utf8_lossy(&out.stderr),
+    )
+}
+
 fn now_ms() -> f64 {
     #[allow(clippy::cast_precision_loss)]
     let ms = SystemTime::now()
@@ -850,7 +876,7 @@ fn traffic(db: &mut Client, items: &mut Vec<Item>) {
 fn workspaces(items: &mut Vec<Item>) {
     let ws = env("JENKINS_WORKSPACES", "/jenkins-workspace");
     let uid = env("JENKINS_UID", "1000");
-    match sh("find", &[&ws, "!", "-user", &uid, "-print"]) {
+    match find(&ws, &["!", "-user", &uid, "-print"]) {
         Ok(out) => {
             let mut per: std::collections::BTreeMap<String, usize> =
                 std::collections::BTreeMap::new();
@@ -925,6 +951,18 @@ pub fn all(db: &mut Client) -> Vec<Item> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_vanished_file_is_no_reason_to_fail() {
+        let gone = "find: /w/a@tmp/durable-1: No such file or directory\n";
+        let denied = "find: /w/b: Permission denied\n";
+        assert_eq!(found(false, "/w/x\n", gone).expect("vanished"), "/w/x\n");
+        assert!(found(true, "", "").is_ok());
+        assert!(found(false, "", denied).is_err());
+        assert!(found(false, "", &format!("{gone}{denied}")).is_err());
+        assert!(found(false, "", "").is_err(), "failed without a reason");
+        assert!(find("/does-not-exist", &["-print"]).is_err());
+    }
 
     #[test]
     fn main_branch_thresholds() {
