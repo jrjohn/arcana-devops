@@ -27,8 +27,9 @@ sudo cp scripts/host/cron.d/* /etc/cron.d/
 1. **ci-disk-gc** (*/20 min): removes `*:build-N` images older than 6 h — age,
    not count, is the safe criterion (multibranch jobs share one tag space, so
    keep-N-highest deleted in-progress PR builds).
-2. **docker-cleanup.sh** (03:00 daily, `scripts/`): registry tag GC + blob GC +
-   `image prune -a --filter until=6h` + builder/volume prune.
+2. **docker-cleanup.sh** (03:00 and 12:00 daily, `scripts/`): images no container uses and whose
+   tag is older than 24 h, builder cache, volumes. It does not touch the registry: its garbage
+   collection removed parts of images that were still tagged (2027-01-02).
 3. **ci-watchdog** (*/15 min): at ≥88 % runs `ci-remediate.sh prune-disk`; at
    ≥95 % **pre-prune** sends a SendGrid alert immediately (added 2026-06-05 —
    the old post-prune-only condition stayed silent through three 100 % spikes).
