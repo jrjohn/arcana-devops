@@ -15,6 +15,7 @@
 
 mod checks;
 mod nightly_scan;
+mod registry;
 mod safe_qube;
 
 use std::error::Error;
