@@ -18,21 +18,30 @@ PUBLIC = {
 
 
 def locations(text):
-    """(path, body) of each location; comments are dropped so they cannot satisfy a rule."""
-    lines = [re.sub(r"(^|\s)#.*", "", line) for line in text.split("\n")]
-    found, i = [], 0
-    while i < len(lines):
-        head = re.match(r"\s*location\s+(.+?)\s*\{", lines[i])
-        if head:
-            depth, body = 0, []
-            while i < len(lines):
-                depth += lines[i].count("{") - lines[i].count("}")
-                body.append(lines[i])
-                if depth <= 0:
-                    break
-                i += 1
-            found.append((head.group(1).split()[-1], "\n".join(body)))
-        i += 1
+    """(path, own text) of each location, nested ones too.
+
+    Own text is only what stands directly in the location: a `return 403;` inside an `if` refuses some
+    requests and lets the others through, so it must not count. Comments are dropped for the same reason.
+    """
+    text = "\n".join(re.sub(r"(^|\s)#.*", "", line) for line in text.split("\n"))
+    found, stack, word = [], [], ""
+    for char in text:
+        if char == "{":
+            head = re.match(r"\s*location\s+(.+?)\s*$", word, re.S)
+            stack.append([head.group(1).split()[-1], ""] if head else None)
+            word = ""
+        elif char == "}":
+            if stack and stack[-1]:
+                found.append(tuple(stack[-1]))
+            if stack:
+                stack.pop()
+            word = ""
+        else:
+            word += char
+            if char == ";":
+                if stack and stack[-1]:
+                    stack[-1][1] += word
+                word = ""
     return found
 
 
@@ -41,10 +50,10 @@ def problems(text):
     if not found:
         return ["no location found: nothing was checked"]
     bad = []
-    for path, body in found:
-        login = re.search(r"[\s{]auth_request\s+/", body)
-        answers = re.search(r"[\s{]return\s+(30[1278]|40[134])\b", body)
-        internal = re.search(r"[\s{]internal\s*;", body)
+    for path, own in found:
+        login = re.search(r"(^|[\s;])auth_request\s+/", own) and not re.search(r"[\s;]satisfy\s+any\b", own)
+        answers = re.search(r"(^|[\s;])return\s+(30[1278]|40[134])\b", own)
+        internal = re.search(r"(^|[\s;])internal\s*;", own)
         if not (login or answers or internal or path in PUBLIC):
             bad.append(f"{path} has no login")
     return bad
@@ -59,6 +68,11 @@ def selftest():
         ("login only in a comment", "location /a/ {\n  # auth_request /x;\n  proxy_pass http://b;\n}", 1),
         ("auth_request off", "location /a/ {\n  auth_request off;\n  proxy_pass http://b;\n}", 1),
         ("open after a good one", good + "location = /b {\n  proxy_pass http://b;\n}", 1),
+        ("refused only in an if", "location /a/ {\n  if ($x) { return 403; }\n  proxy_pass http://b;\n}", 1),
+        ("redirect only in an if", "location /a/ {\n  if ($x) {\n    return 302 /y;\n  }\n  proxy_pass http://b;\n}", 1),
+        ("login or an address", "location /a/ {\n  satisfy any;\n  auth_request /x;\n  proxy_pass http://b;\n}", 1),
+        ("nested one open", "location /a/ {\n  auth_request /x;\n  location /a/b { auth_request off; proxy_pass http://b; }\n}", 1),
+        ("login and an if", "location /a/ {\n  if ($x) { return 403; }\n  auth_request /x;\n  proxy_pass http://b;\n}", 0),
         ("one line", "location /a/ { proxy_pass http://b; }", 1),
         ("empty file", "", 1),
     ]
