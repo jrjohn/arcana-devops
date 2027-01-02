@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -13,6 +14,12 @@ const ACCEPT: &str = "application/vnd.oci.image.index.v1+json,\
     application/vnd.oci.image.manifest.v1+json,\
     application/vnd.docker.distribution.manifest.list.v2+json,\
     application/vnd.docker.distribution.manifest.v2+json";
+
+/// One answer: the largest part has 500 MB and takes a few seconds.
+const ONE_REQUEST: Duration = Duration::from_mins(2);
+/// The whole check took 47 seconds. Without a limit a registry that accepts the call and then says
+/// nothing would hold up the report, and nobody would see a red line.
+const ALL_REQUESTS: Duration = Duration::from_mins(10);
 
 /// Where the answers come from: the registry, or a broken one in the tests.
 pub trait Source {
@@ -24,20 +31,47 @@ pub trait Source {
     /// # Errors
     /// When the download stops early.
     fn download(&self, path: &str) -> Res<u64>;
+    /// The time for the whole check is used up.
+    fn out_of_time(&self) -> bool;
 }
 
-pub struct Http(pub String);
+pub struct Http {
+    url: String,
+    one_request: Duration,
+    end: Instant,
+}
+
+impl Http {
+    fn new(url: &str, one_request: Duration, all_requests: Duration) -> Self {
+        Self {
+            url: url.to_string(),
+            one_request,
+            end: Instant::now() + all_requests,
+        }
+    }
+
+    /// The limit covers the whole answer, to the last byte.
+    fn get(&self, path: &str) -> Res<ureq::http::Response<ureq::Body>> {
+        let left = self.end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("時間到了".into());
+        }
+        Ok(ureq::get(format!("{}{path}", self.url))
+            .config()
+            .timeout_global(Some(left.min(self.one_request)))
+            .build()
+            .header("Accept", ACCEPT)
+            .call()?)
+    }
+}
 
 impl Source for Http {
     fn json(&self, path: &str) -> Res<Value> {
-        let mut answer = ureq::get(format!("{}{path}", self.0))
-            .header("Accept", ACCEPT)
-            .call()?;
-        Ok(answer.body_mut().read_json()?)
+        Ok(self.get(path)?.body_mut().read_json()?)
     }
 
     fn download(&self, path: &str) -> Res<u64> {
-        let mut answer = ureq::get(format!("{}{path}", self.0)).call()?;
+        let mut answer = self.get(path)?;
         let mut body = answer.body_mut().as_reader();
         let (mut buffer, mut total) = (vec![0_u8; 1 << 16], 0_u64);
         loop {
@@ -46,6 +80,10 @@ impl Source for Http {
                 n => total += n as u64,
             }
         }
+    }
+
+    fn out_of_time(&self) -> bool {
+        Instant::now() >= self.end
     }
 }
 
@@ -106,6 +144,7 @@ fn broken_parts(
 pub fn verdict(from: &dyn Source, in_use: &BTreeSet<String>) -> Res<(Status, String)> {
     let catalog = from.json("/v2/_catalog?n=500")?;
     let mut images = in_use.clone();
+    let mut skipped = Vec::new();
     for repo in catalog["repositories"]
         .as_array()
         .ok_or("no list of repositories")?
@@ -119,40 +158,58 @@ pub fn verdict(from: &dyn Source, in_use: &BTreeSet<String>) -> Res<(Status, Str
             .flatten()
             .filter_map(|t| t.as_str().map(str::to_string))
             .collect();
-        images.extend(tags_to_check(&tags).iter().map(|t| format!("{repo}:{t}")));
+        let tags = tags_to_check(&tags);
+        let used = |image: &String| image.rsplit_once(':').is_some_and(|(r, _)| r == repo);
+        if tags.is_empty() && !in_use.iter().any(used) {
+            skipped.push(repo);
+        }
+        images.extend(tags.iter().map(|t| format!("{repo}:{t}")));
     }
     if images.is_empty() {
         return Err("倉庫裡沒有要檢查的映像".into());
     }
     let (mut seen, mut bad) = (BTreeMap::new(), Vec::new());
-    for image in &images {
+    let all = images.len();
+    for (done, image) in images.iter().enumerate() {
         let (repo, tag) = image.rsplit_once(':').ok_or("an image without tag")?;
-        match broken_parts(from, repo, tag, &mut seen) {
+        let result = broken_parts(from, repo, tag, &mut seen);
+        if from.out_of_time() {
+            // what failed now may have failed only because the time was up
+            bad.insert(0, format!("沒檢查完,時間到了,只查了 {done} 個"));
+            break;
+        }
+        match result {
             Ok(0) => {}
             Ok(n) => bad.push(format!("{image} 壞 {n} 塊")),
             Err(e) => bad.push(format!("{image} 讀不到: {e}")),
         }
     }
-    let all = images.len();
+    let note = if skipped.is_empty() {
+        String::new()
+    } else {
+        let names = skipped.join("、");
+        format!("; {} 個沒檢查(沒有要查的標籤): {names}", skipped.len())
+    };
     Ok(if bad.is_empty() {
         let parts = seen.len();
         (
             Status::Ok,
-            format!("{all} 個映像都下載得完整({parts} 塊零件)"),
+            format!("{all} 個映像都下載得完整({parts} 塊零件){note}"),
         )
     } else {
         let list = bad.join("; ");
-        (
-            Status::Bad,
-            format!("{all} 個映像有 {} 個下載不完整: {list}", bad.len()),
-        )
+        (Status::Bad, format!("{all} 個映像,有問題: {list}{note}"))
     })
 }
 
 pub fn check(url: &str, in_use: Res<BTreeSet<String>>) -> Item {
+    look_at(&Http::new(url, ONE_REQUEST, ALL_REQUESTS), in_use)
+}
+
+fn look_at(from: &dyn Source, in_use: Res<BTreeSet<String>>) -> Item {
     let (status, detail) = in_use
-        .and_then(|images| verdict(&Http(url.to_string()), &images))
-        .unwrap_or_else(|e| (Status::Bad, format!("無法檢查: {e}")));
+        .and_then(|images| verdict(from, &images))
+        .unwrap_or_else(|e| (Status::Bad, format!("沒檢查完: {e}")));
     Item::new("registry", "映像真的能下載", status, None, detail)
 }
 
@@ -165,12 +222,16 @@ mod tests {
     struct Fake {
         layer: Option<u64>,
         manifest: bool,
+        late: bool,
     }
 
     impl Source for Fake {
         fn json(&self, path: &str) -> Res<Value> {
             Ok(match path {
-                "/v2/_catalog?n=500" => json!({"repositories": ["arcana/go-app"]}),
+                "/v2/_catalog?n=500" => {
+                    json!({"repositories": ["arcana/go-app", "arcana/worker"]})
+                }
+                "/v2/arcana/worker/tags/list" => json!({"tags": ["1.5.2"]}),
                 "/v2/arcana/go-app/tags/list" => {
                     json!({"tags": ["build-9", "build-10", "1.0.0", "x.sig"]})
                 }
@@ -190,10 +251,19 @@ mod tests {
             }
             self.layer.ok_or_else(|| "unexpected end".into())
         }
+
+        fn out_of_time(&self) -> bool {
+            self.late
+        }
     }
 
     fn look(layer: Option<u64>, manifest: bool) -> (Status, String) {
-        verdict(&Fake { layer, manifest }, &BTreeSet::new()).expect("the fake lists its images")
+        let fake = Fake {
+            layer,
+            manifest,
+            late: false,
+        };
+        verdict(&fake, &BTreeSet::new()).expect("the fake lists its images")
     }
 
     #[test]
@@ -222,6 +292,7 @@ mod tests {
         let fake = Fake {
             layer: Some(10),
             manifest: true,
+            late: false,
         };
         let in_use = BTreeSet::from(["arcana/safe-qube:0.8.6".to_string()]);
         let (status, text) = verdict(&fake, &in_use).expect("the fake lists its images");
@@ -233,7 +304,45 @@ mod tests {
     fn a_registry_that_does_not_answer_is_bad() {
         let item = check("http://127.0.0.1:1", Ok(BTreeSet::new()));
         assert_eq!(item.status, Status::Bad);
-        assert!(item.detail.contains("無法檢查"), "{}", item.detail);
+        assert!(item.detail.contains("沒檢查完"), "{}", item.detail);
+    }
+
+    /// The limits are short here; the connection is accepted and no answer ever comes.
+    #[test]
+    fn a_registry_that_accepts_the_call_and_says_nothing_is_bad_in_time() {
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let url = format!("http://{}", silent.local_addr().expect("its address"));
+        let (short, long) = (Duration::from_millis(300), Duration::from_mins(1));
+        for (one_request, all_requests) in [(short, long), (long, short)] {
+            let start = Instant::now();
+            let from = Http::new(&url, one_request, all_requests);
+            let item = look_at(&from, Ok(BTreeSet::new()));
+            assert!(start.elapsed() < Duration::from_secs(10));
+            assert_eq!(item.status, Status::Bad);
+            assert!(item.detail.contains("沒檢查完"), "{}", item.detail);
+        }
+    }
+
+    #[test]
+    fn a_check_that_runs_out_of_time_is_bad_and_says_so() {
+        let fake = Fake {
+            layer: Some(10),
+            manifest: true,
+            late: true,
+        };
+        let (status, text) = verdict(&fake, &BTreeSet::new()).expect("the fake lists its images");
+        assert_eq!(status, Status::Bad);
+        assert!(text.contains("沒檢查完"), "{text}");
+    }
+
+    #[test]
+    fn a_project_without_a_tag_to_check_is_named() {
+        let (status, text) = look(Some(10), true);
+        assert_eq!(status, Status::Ok);
+        assert!(
+            text.contains("1 個沒檢查(沒有要查的標籤): arcana/worker"),
+            "{text}"
+        );
     }
 
     #[test]
