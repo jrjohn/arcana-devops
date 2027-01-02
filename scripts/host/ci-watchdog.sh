@@ -19,6 +19,8 @@ log(){ echo "$(date '+%F %T') [watchdog] $*" >> "$LOG"; }
 add_alert(){ ALERTS="${ALERTS}- $*\n"; log "ALERT: $*"; }
 
 used_pct(){ df --output=pcent /data | tail -1 | tr -dc 0-9; }
+root_used_pct(){ df --output=pcent / | tail -1 | tr -dc 0-9; }
+ROOT_WARN_PCT=85       # / used% -> alert + clean stale PR workspaces (SonarQube ES low watermark; at 90% it stops indexing)
 
 # ── check 1: daily-ci-agent container alive ────────────────────────────────
 if ! docker ps --format '{{.Names}}' | grep -qx daily-ci-agent; then
@@ -85,6 +87,23 @@ if [ "${UP:-0}" -ge "$DISK_WARN_PCT" ]; then
   [ "${UP2:-0}" -ge 95 ] && add_alert "/data still ${UP2}% full after prune — manual cleanup or volume growth needed."
 fi
 
+# ── check 4b: / (root) disk pressure (2026-09-14) ─────────────────────────
+# SonarQube ES data, Jenkins home and pg-archive live on / (/opt/arcana-state),
+# NOT on /data — check 4 never looked here. / reached 93%, ES went read-only,
+# every build's Sonar step FAILED, main went red and ci-flow looped for 24h
+# burning Claude quota. Jenkins PR workspaces were 4.6G of it (they rebuild on
+# the next build, so clearing stale ones is safe).
+RUP=$(root_used_pct)
+log "disk / used=${RUP}%"
+if [ "${RUP:-0}" -ge "$ROOT_WARN_PCT" ]; then
+  WS=/opt/arcana-state/jenkins-home/workspace
+  N=$(find "$WS" -mindepth 1 -maxdepth 1 -type d -name '*_PR-*' -mmin +2880 2>/dev/null | wc -l)
+  find "$WS" -mindepth 1 -maxdepth 1 -type d \( -name '*_PR-*' -o -name '*@tmp' \) -mmin +2880 -exec rm -rf {} + 2>/dev/null
+  RUP2=$(root_used_pct)
+  log "/ >=${ROOT_WARN_PCT}% -> removed ${N} PR workspaces idle >2d, now ${RUP2}%"
+  [ "${RUP2:-0}" -ge "$ROOT_WARN_PCT" ] && add_alert "/ (root disk) still at or above ${ROOT_WARN_PCT} percent after clearing stale Jenkins PR workspaces. At 90 percent SonarQube ES goes read-only and every build fails its Sonar step. Biggest: /opt/arcana-state (pg-archive, jenkins-home)."
+fi
+
 # ── check 5: Built-In node offline (disk auto-offline) ─────────────────────
 OFF=$(curl -s -u "$JC" "$J/computer/(built-in)/api/json?tree=temporarilyOffline,offlineCauseReason" 2>/dev/null)
 if echo "$OFF" | grep -q '"temporarilyOffline":true'; then
@@ -95,7 +114,8 @@ if echo "$OFF" | grep -q '"temporarilyOffline":true'; then
 fi
 
 # ── check 6: SonarQube ES stuck read-only (flood w/o release, disk now ok) ──
-if docker ps --format '{{.Names}}' | grep -qx sonarqube && [ "${UP:-0}" -lt 90 ]; then
+# ES data is on / (see check 4b), so judge "disk now ok" by /, not /data
+if docker ps --format '{{.Names}}' | grep -qx sonarqube && [ "$(root_used_pct)" -lt 90 ]; then
   RECENT=$(docker logs sonarqube --since 12m 2>&1 | grep -E "flood stage|releasing read-only" | tail -1)
   if echo "$RECENT" | grep -q "flood stage"; then
     log "ES shows recent flood w/o release while disk ok -> restart sonarqube"
