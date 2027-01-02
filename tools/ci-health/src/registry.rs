@@ -3,6 +3,7 @@
 //! reads every part to the end and compares its size with the manifest.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::io::Read;
 use std::time::{Duration, Instant};
 
@@ -141,7 +142,13 @@ fn broken_parts(
 /// # Errors
 ///
 /// When the registry does not list its images.
-pub fn verdict(from: &dyn Source, in_use: &BTreeSet<String>) -> Res<(Status, String)> {
+/// `lost` are images written down as lost for good. Only an old `build-N` that nothing uses can be one,
+/// it is still tried each day, and the report names it.
+pub fn verdict(
+    from: &dyn Source,
+    in_use: &BTreeSet<String>,
+    lost: &BTreeSet<String>,
+) -> Res<(Status, String)> {
     let catalog = from.json("/v2/_catalog?n=500")?;
     let mut images = in_use.clone();
     let mut skipped = Vec::new();
@@ -168,7 +175,10 @@ pub fn verdict(from: &dyn Source, in_use: &BTreeSet<String>) -> Res<(Status, Str
     if images.is_empty() {
         return Err("倉庫裡沒有要檢查的映像".into());
     }
-    let (mut seen, mut bad) = (BTreeMap::new(), Vec::new());
+    let (mut seen, mut bad, mut known) = (BTreeMap::new(), Vec::new(), Vec::new());
+    let may_be_lost = |image: &String, tag: &str| {
+        lost.contains(image) && tag.starts_with("build-") && !in_use.contains(image)
+    };
     let all = images.len();
     for (done, image) in images.iter().enumerate() {
         let (repo, tag) = image.rsplit_once(':').ok_or("an image without tag")?;
@@ -180,21 +190,28 @@ pub fn verdict(from: &dyn Source, in_use: &BTreeSet<String>) -> Res<(Status, Str
         }
         match result {
             Ok(0) => {}
+            _ if may_be_lost(image, tag) => known.push(image.as_str()),
             Ok(n) => bad.push(format!("{image} 壞 {n} 塊")),
             Err(e) => bad.push(format!("{image} 讀不到: {e}")),
         }
     }
-    let note = if skipped.is_empty() {
+    let mut note = if skipped.is_empty() {
         String::new()
     } else {
         let names = skipped.join("、");
         format!("; {} 個沒檢查(沒有要查的標籤): {names}", skipped.len())
     };
+    if !known.is_empty() {
+        let _ = write!(note, "; 已知救不回來: {}", known.join("、"));
+    }
     Ok(if bad.is_empty() {
         let parts = seen.len();
         (
             Status::Ok,
-            format!("{all} 個映像都下載得完整({parts} 塊零件){note}"),
+            format!(
+                "{} 個映像都下載得完整({parts} 塊零件){note}",
+                all - known.len()
+            ),
         )
     } else {
         let list = bad.join("; ");
@@ -202,13 +219,13 @@ pub fn verdict(from: &dyn Source, in_use: &BTreeSet<String>) -> Res<(Status, Str
     })
 }
 
-pub fn check(url: &str, in_use: Res<BTreeSet<String>>) -> Item {
-    look_at(&Http::new(url, ONE_REQUEST, ALL_REQUESTS), in_use)
+pub fn check(url: &str, in_use: Res<BTreeSet<String>>, lost: &BTreeSet<String>) -> Item {
+    look_at(&Http::new(url, ONE_REQUEST, ALL_REQUESTS), in_use, lost)
 }
 
-fn look_at(from: &dyn Source, in_use: Res<BTreeSet<String>>) -> Item {
+fn look_at(from: &dyn Source, in_use: Res<BTreeSet<String>>, lost: &BTreeSet<String>) -> Item {
     let (status, detail) = in_use
-        .and_then(|images| verdict(from, &images))
+        .and_then(|images| verdict(from, &images, lost))
         .unwrap_or_else(|e| (Status::Bad, format!("沒檢查完: {e}")));
     Item::new("registry", "映像真的能下載", status, None, detail)
 }
@@ -263,7 +280,7 @@ mod tests {
             manifest,
             late: false,
         };
-        verdict(&fake, &BTreeSet::new()).expect("the fake lists its images")
+        verdict(&fake, &BTreeSet::new(), &BTreeSet::new()).expect("the fake lists its images")
     }
 
     #[test]
@@ -295,14 +312,41 @@ mod tests {
             late: false,
         };
         let in_use = BTreeSet::from(["arcana/safe-qube:0.8.6".to_string()]);
-        let (status, text) = verdict(&fake, &in_use).expect("the fake lists its images");
+        let (status, text) =
+            verdict(&fake, &in_use, &BTreeSet::new()).expect("the fake lists its images");
         assert_eq!(status, Status::Bad);
         assert!(text.contains("safe-qube:0.8.6"), "{text}");
     }
 
     #[test]
+    fn only_an_old_build_nothing_uses_can_be_written_down_as_lost() {
+        let broken = Fake {
+            layer: Some(0),
+            manifest: true,
+            late: false,
+        };
+        let set = |names: &[&str]| names.iter().map(ToString::to_string).collect();
+        let look = |in_use: &[&str], lost: &[&str]| {
+            verdict(&broken, &set(in_use), &set(lost)).expect("the fake lists its images")
+        };
+        let (build, release) = ("arcana/go-app:build-10", "arcana/go-app:1.0.0");
+        // the release tag is broken as well, and writing it down does not help
+        let (status, text) = look(&[], &[build, release]);
+        assert_eq!(status, Status::Bad);
+        assert!(text.contains("1.0.0 壞 1 塊"), "{text}");
+        assert!(!text.contains("build-10 壞"), "{text}");
+        assert!(
+            text.contains("已知救不回來: arcana/go-app:build-10"),
+            "{text}"
+        );
+        // not written down, or in use: bad
+        assert!(look(&[], &[release]).1.contains("build-10 壞 1 塊"));
+        assert!(look(&[build], &[build]).1.contains("build-10 壞 1 塊"));
+    }
+
+    #[test]
     fn a_registry_that_does_not_answer_is_bad() {
-        let item = check("http://127.0.0.1:1", Ok(BTreeSet::new()));
+        let item = check("http://127.0.0.1:1", Ok(BTreeSet::new()), &BTreeSet::new());
         assert_eq!(item.status, Status::Bad);
         assert!(item.detail.contains("沒檢查完"), "{}", item.detail);
     }
@@ -316,7 +360,7 @@ mod tests {
         for (one_request, all_requests) in [(short, long), (long, short)] {
             let start = Instant::now();
             let from = Http::new(&url, one_request, all_requests);
-            let item = look_at(&from, Ok(BTreeSet::new()));
+            let item = look_at(&from, Ok(BTreeSet::new()), &BTreeSet::new());
             assert!(start.elapsed() < Duration::from_secs(10));
             assert_eq!(item.status, Status::Bad);
             assert!(item.detail.contains("沒檢查完"), "{}", item.detail);
@@ -330,7 +374,8 @@ mod tests {
             manifest: true,
             late: true,
         };
-        let (status, text) = verdict(&fake, &BTreeSet::new()).expect("the fake lists its images");
+        let (status, text) =
+            verdict(&fake, &BTreeSet::new(), &BTreeSet::new()).expect("the fake lists its images");
         assert_eq!(status, Status::Bad);
         assert!(text.contains("沒檢查完"), "{text}");
     }
