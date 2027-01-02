@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.3](https://github.com/jrjohn/arcana-devops/compare/v1.15.2...v1.15.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* **ci-health:** a vanished file is no red line ([#202](https://github.com/jrjohn/arcana-devops/issues/202)) ([601f415](https://github.com/jrjohn/arcana-devops/commit/601f415f975f159ff8707647547d087fdef0ae6d))
+
 ## [1.15.2](https://github.com/jrjohn/arcana-devops/compare/v1.15.1...v1.15.2) (2027-01-02)
 
 
