@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.0](https://github.com/jrjohn/arcana-devops/compare/v1.14.1...v1.15.0) (2027-01-02)
+
+
+### Features
+
+* **ci-health:** download every part of the images in the registry ([#196](https://github.com/jrjohn/arcana-devops/issues/196)) ([27da176](https://github.com/jrjohn/arcana-devops/commit/27da176050e5a94ac5f182530b810edcc14e065c))
+
 ## [1.14.1](https://github.com/jrjohn/arcana-devops/compare/v1.14.0...v1.14.1) (2027-01-02)
 
 
