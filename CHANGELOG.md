@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.1](https://github.com/jrjohn/arcana-devops/compare/v1.15.0...v1.15.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **nginx:** do not serve the Nexus API and repositories from outside ([#199](https://github.com/jrjohn/arcana-devops/issues/199)) ([f12210c](https://github.com/jrjohn/arcana-devops/commit/f12210cdd8d3092c5078af658338591a99e40c19))
+
 ## [1.15.0](https://github.com/jrjohn/arcana-devops/compare/v1.14.1...v1.15.0) (2027-01-02)
 
 
