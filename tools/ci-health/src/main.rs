@@ -14,6 +14,7 @@
 //! `CLAUDE_CONTAINERS`. Needs the docker CLI and socket.
 
 mod checks;
+mod nightly_scan;
 mod safe_qube;
 
 use std::error::Error;

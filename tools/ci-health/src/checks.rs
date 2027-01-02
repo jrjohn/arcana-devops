@@ -874,6 +874,10 @@ pub fn all(db: &mut Client) -> Vec<Item> {
     ci_flow(&mut items);
     host(&mut items);
     reports(&mut items, &today);
+    items.push(crate::nightly_scan::check(
+        &env("HOST_DATA", "/host-data"),
+        &today,
+    ));
     traffic(db, &mut items);
     items
 }
