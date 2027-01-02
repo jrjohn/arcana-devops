@@ -142,12 +142,12 @@ fn broken_parts(
 /// # Errors
 ///
 /// When the registry does not list its images.
-/// `lost` are images written down as lost for good. Only an old `build-N` that nothing uses can be one,
+/// `gone` are images written down as lost for good. Only an old `build-N` that nothing uses can be one,
 /// it is still tried each day, and the report names it.
 pub fn verdict(
     from: &dyn Source,
     in_use: &BTreeSet<String>,
-    lost: &BTreeSet<String>,
+    gone: &BTreeSet<String>,
 ) -> Res<(Status, String)> {
     let catalog = from.json("/v2/_catalog?n=500")?;
     let mut images = in_use.clone();
@@ -177,7 +177,7 @@ pub fn verdict(
     }
     let (mut seen, mut bad, mut known) = (BTreeMap::new(), Vec::new(), Vec::new());
     let may_be_lost = |image: &String, tag: &str| {
-        lost.contains(image) && tag.starts_with("build-") && !in_use.contains(image)
+        gone.contains(image) && tag.starts_with("build-") && !in_use.contains(image)
     };
     let all = images.len();
     for (done, image) in images.iter().enumerate() {
@@ -219,13 +219,13 @@ pub fn verdict(
     })
 }
 
-pub fn check(url: &str, in_use: Res<BTreeSet<String>>, lost: &BTreeSet<String>) -> Item {
-    look_at(&Http::new(url, ONE_REQUEST, ALL_REQUESTS), in_use, lost)
+pub fn check(url: &str, in_use: Res<BTreeSet<String>>, gone: &BTreeSet<String>) -> Item {
+    look_at(&Http::new(url, ONE_REQUEST, ALL_REQUESTS), in_use, gone)
 }
 
-fn look_at(from: &dyn Source, in_use: Res<BTreeSet<String>>, lost: &BTreeSet<String>) -> Item {
+fn look_at(from: &dyn Source, in_use: Res<BTreeSet<String>>, gone: &BTreeSet<String>) -> Item {
     let (status, detail) = in_use
-        .and_then(|images| verdict(from, &images, lost))
+        .and_then(|images| verdict(from, &images, gone))
         .unwrap_or_else(|e| (Status::Bad, format!("沒檢查完: {e}")));
     Item::new("registry", "映像真的能下載", status, None, detail)
 }
@@ -326,8 +326,8 @@ mod tests {
             late: false,
         };
         let set = |names: &[&str]| names.iter().map(ToString::to_string).collect();
-        let look = |in_use: &[&str], lost: &[&str]| {
-            verdict(&broken, &set(in_use), &set(lost)).expect("the fake lists its images")
+        let look = |in_use: &[&str], gone: &[&str]| {
+            verdict(&broken, &set(in_use), &set(gone)).expect("the fake lists its images")
         };
         let (build, release) = ("arcana/go-app:build-10", "arcana/go-app:1.0.0");
         // the release tag is broken as well, and writing it down does not help
