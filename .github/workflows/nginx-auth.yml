@@ -1,0 +1,16 @@
+name: nginx-auth
+on:
+  pull_request:
+    paths: ['nginx/**', 'scripts/ci/check-nginx-auth.py', '.github/workflows/nginx-auth.yml']
+  push:
+    branches: [main]
+    paths: ['nginx/**']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/ci/check-nginx-auth.py --selftest
+      - run: python3 scripts/ci/check-nginx-auth.py
