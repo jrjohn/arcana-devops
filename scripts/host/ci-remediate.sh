@@ -36,8 +36,21 @@ case "${1:-}" in
     /usr/local/bin/ci-disk-gc.sh >/dev/null 2>&1 || true
     docker image prune -f >/dev/null 2>&1
     docker builder prune -f >/dev/null 2>&1
+    # 2026-09-14: the nightly docker-cleanup.sh (03:00) reclaims tens of GB with exactly this
+    # prune, but prune-disk never ran it, so a daytime build storm (9/3: 43%->100% in 9h, ~10G/h)
+    # kept /data full until 03:00 every day. Safe while builds run: only images no container uses
+    # AND older than 6h. Matters more now: /data also holds pg-archive (moved 2026-09-14).
+    docker image prune -a -f --filter 'until=6h' >/dev/null 2>&1
     # REMOVED 2026-05-29: network prune frees ~0 disk but races compose builds (killed rust main #11 net)
     # docker network prune -f >/dev/null 2>&1
+    # Emergency tier (2026-09-14): a storm's images are all <6h old, so the prune above cannot
+    # touch them, and "0 builds running" never happens mid-storm. Under 15G, drop the age to 2h
+    # even with builds running (longest pipeline ~22 min; an image in use by a container is
+    # never pruned). The full -af stays gated on an idle Jenkins.
+    if [ "$(free_g)" -lt 15 ]; then
+      log "prune-disk: <15G free -> image prune -a until=2h"
+      docker image prune -a -f --filter 'until=2h' >/dev/null 2>&1
+    fi
     if [ "$(free_g)" -lt 15 ] && [ "$(builds_running)" = "0" ]; then
       log "prune-disk: <15G free and 0 builds running -> image prune -af"
       docker image prune -af >/dev/null 2>&1
