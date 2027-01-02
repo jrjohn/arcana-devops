@@ -934,11 +934,6 @@ pub fn all(db: &mut Client) -> Vec<Item> {
     items.push(crate::registry::check(
         &env("REGISTRY_URL", "http://registry:5000"),
         scanner_images(),
-        &env("REGISTRY_LOST", "")
-            .split(',')
-            .map(|name| name.trim().to_string())
-            .filter(|name| !name.is_empty())
-            .collect(),
     ));
     containers(&mut items);
     claude(&mut items);
