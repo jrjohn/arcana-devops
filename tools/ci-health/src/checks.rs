@@ -442,6 +442,42 @@ fn github(items: &mut Vec<Item>) {
     });
 }
 
+/// The scanner images the builds download: each project names its version in `tools/safe-qube.version`.
+fn scanner_images() -> Res<std::collections::BTreeSet<String>> {
+    let container = env("GITHUB_CONTAINER", "agent-task-node");
+    let owner = env("GH_OWNER", "jrjohn");
+    let fields: Vec<String> = env("GITHUB_EXPECT_REPOS", "")
+        .split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .enumerate()
+        .map(|(i, name)| {
+            format!(
+                "r{i}:repository(owner:\"{owner}\",name:\"{name}\"){{s:object(expression:\"HEAD:tools/safe-qube.version\"){{... on Blob{{text}}}}}}"
+            )
+        })
+        .collect();
+    if fields.is_empty() {
+        return Err("沒有專案名單(GITHUB_EXPECT_REPOS)".into());
+    }
+    let query = format!("query=query{{{}}}", fields.join(" "));
+    let args = [
+        "exec", &container, "timeout", "60", "gh", "api", "graphql", "-f", &query,
+    ];
+    let answer: Value = serde_json::from_str(&sh("docker", &args)?)?;
+    let images: std::collections::BTreeSet<String> = answer["data"]
+        .as_object()
+        .ok_or("GitHub 沒有回資料")?
+        .values()
+        .filter_map(|r| r["s"]["text"].as_str())
+        .map(|v| format!("arcana/safe-qube:{}", v.trim()))
+        .collect();
+    if images.is_empty() {
+        return Err("沒有任何專案寫掃描版本".into());
+    }
+    Ok(images)
+}
+
 fn containers(items: &mut Vec<Item>) {
     let names = env(
         "HEALTH_CONTAINERS",
@@ -869,6 +905,10 @@ pub fn all(db: &mut Client) -> Vec<Item> {
     }
     github(&mut items);
     workspaces(&mut items);
+    items.push(crate::registry::check(
+        &env("REGISTRY_URL", "http://registry:5000"),
+        scanner_images(),
+    ));
     containers(&mut items);
     claude(&mut items);
     ci_flow(&mut items);
